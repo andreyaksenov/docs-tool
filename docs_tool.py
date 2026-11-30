@@ -6511,6 +6511,13 @@ _STYLE_LINK_MACRO_RE = re.compile(
     r'\blink:{1,2}(https?://[^\s\[\]<>"`|^]+)(\[(' + _STYLE_LINK_ATTR_BODY + r')\])?')
 _STYLE_BARE_URL_RE = re.compile(
     r'(?<![:\w])(https?://[^\s\[\]<>"`|^]+)(\[(' + _STYLE_LINK_ATTR_BODY + r')\])?')
+_STYLE_ANY_LINK_MACRO_RE = re.compile(
+    r'(?<!\\)\b(?:xref|link):{1,2}([^\s\[\]<>"`|^]+)(\[(' + _STYLE_LINK_ATTR_BODY + r')\])?')
+_LINK_TEXT_CODE_RE = re.compile(r'(?<!\\)`[^`\n]+(?<!\\)`')
+_LINK_TEXT_BOLD_RE = re.compile(r'(?<![\w\\])\*(?!\s)(?:.+?)(?<!\s)(?<!\\)\*(?!\w)')
+_LINK_TEXT_ITALIC_RE = re.compile(r'(?<![\w\\])_(?!\s)(?:.+?)(?<!\s)(?<!\\)_(?!\w)')
+_LINK_TEXT_FORMATTING_RES = (_LINK_TEXT_CODE_RE, _LINK_TEXT_BOLD_RE, _LINK_TEXT_ITALIC_RE)
+_LINK_ATTRIBUTE_RE = re.compile(r'^[A-Za-z_][\w-]*\s*=')
 # A caret before a comma or end-of-attrs is target=_blank shorthand. Quoted
 # first attributes may place the closing quote between the caret and comma.
 _LINK_TARGET_BLANK_RE = re.compile(r'\^["\']?\s*(?:,|$)')
@@ -6521,26 +6528,26 @@ _WINDOW_BLANK_RE = re.compile(r'window\s*=\s*["\']?_blank["\']?')
 _LINK_BRACKET_CONTINUATION_LIMIT = 5
 
 
-def _join_unclosed_link_brackets(lines, excluded):
-    """A parallel line list for check_pages_link_new_tab: a line holding a
-    URL immediately followed by an unterminated `[` gets however many
-    following lines it takes to find the closing `]` appended (space-
-    joined, the same way AsciiDoc reflows a paragraph's physical lines
-    before inline substitution runs) -- see _LINK_BRACKET_CONTINUATION_LIMIT
-    for why this is needed at all. Capped at that many lines and stops at
-    a blank line (a real paragraph/block boundary) or an excluded one, so
-    a genuinely unclosed `[` -- or one that was never meant to be a link
-    attribute list at all -- doesn't swallow the rest of the file. The
-    continuation lines themselves are left untouched in the returned
-    list: they don't carry a URL of their own (just the tail of the
-    attribute list, e.g. `^,opts=nofollow]).`), so scanning them again
-    finds nothing and doesn't double-report."""
+def _join_unclosed_link_brackets(lines, excluded, regexes=(_STYLE_LINK_MACRO_RE, _STYLE_BARE_URL_RE)):
+    """A parallel line list for link checks: a line holding a link target
+    immediately followed by an unterminated `[` gets however many following
+    lines it takes to find the closing `]` appended (space-joined, the same
+    way AsciiDoc reflows a paragraph's physical lines before inline
+    substitution runs) -- see _LINK_BRACKET_CONTINUATION_LIMIT for why this
+    is needed at all. Capped at that many lines and stops at a blank line
+    (a real paragraph/block boundary) or an excluded one, so a genuinely
+    unclosed `[` -- or one that was never meant to be a link attribute list
+    at all -- doesn't swallow the rest of the file. The continuation lines
+    themselves are left untouched in the returned list: they don't carry a
+    link target of their own (just the tail of the attribute list, e.g.
+    `^,opts=nofollow]).`), so scanning them again finds nothing and doesn't
+    double-report."""
     joined = list(lines)
     n = len(lines)
     for i, line in enumerate(lines):
         if (i + 1) in excluded:
             continue
-        for regex in (_STYLE_LINK_MACRO_RE, _STYLE_BARE_URL_RE):
+        for regex in regexes:
             for m in regex.finditer(line):
                 if m.group(2) is not None:
                     continue  # already has a [...] that closes on this line
@@ -6577,6 +6584,72 @@ def _iter_external_link_attrs(line):
         if before and before == after and before in _FMT_WRAP_MARKERS:
             continue
         out.append((_trim_url(m.group(1)), m.group(3)))
+    return out
+
+
+def _link_label_text(attrs):
+    """The first positional link attribute, without surrounding quotes.
+    Commas in quotes or nested inline macros belong to the label, not the
+    outer link's attribute separators. None means no visible label."""
+    quote = None
+    escaped = False
+    depth = 0
+    previous_nonspace = ""
+    end = len(attrs)
+    for i, char in enumerate(attrs):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if quote:
+            if char == quote:
+                quote = None
+            continue
+        if char in ("\"", "'") and previous_nonspace in ("", "[", "=", ","):
+            quote = char
+        elif char == "[":
+            depth += 1
+        elif char == "]" and depth:
+            depth -= 1
+        elif char == "," and depth == 0:
+            end = i
+            break
+        if not char.isspace():
+            previous_nonspace = char
+    text = attrs[:end].strip()
+    quoted = len(text) >= 2 and text[0] == text[-1] and text[0] in ("\"", "'")
+    if quoted:
+        text = text[1:-1]
+    if not text or (not quoted and _LINK_ATTRIBUTE_RE.match(text)):
+        return None
+    return text
+
+
+def _iter_link_labels(line):
+    """Yield (link, visible label) for xref:/link: macros and bare HTTP(S)
+    links. Macro targets are masked before the bare-URL pass to avoid
+    reporting the same link twice."""
+    out = []
+    masked = line
+    for m in _STYLE_ANY_LINK_MACRO_RE.finditer(line):
+        if m.group(3) is not None:
+            text = _link_label_text(m.group(3))
+            if text is not None:
+                out.append((m.group(0), text))
+        masked = masked[:m.start()] + " " * (m.end() - m.start()) + masked[m.end():]
+    for m in _STYLE_BARE_URL_RE.finditer(masked):
+        before = masked[m.start() - 1] if m.start() else ""
+        after = masked[m.end(1)] if m.end(1) < len(masked) else ""
+        if before in ("\\", "\"", "'"):
+            continue
+        if before and before == after and before in _FMT_WRAP_MARKERS:
+            continue
+        if m.group(3) is not None:
+            text = _link_label_text(m.group(3))
+            if text is not None:
+                out.append((m.group(0), text))
     return out
 
 
@@ -6639,6 +6712,46 @@ def check_pages_link_new_tab() -> bool:
         print("OK: every external link opens in a new tab with opts=nofollow.")
     else:
         print(f"\nTotal: {total_hits} external link(s) missing ^ / opts=nofollow.")
+    return ok
+
+
+def check_pages_link_text_markup() -> bool:
+    """House style forbids font formatting inside link labels. Check the
+    visible first positional attribute of xref:/link: macros and bare HTTP(S)
+    links for monospace, bold, and italic spans. Link options such as ^ and
+    opts=nofollow are not label text. Quoted labels, nested inline macros,
+    and labels continued onto following lines are supported. Comments and
+    literal/listing blocks are skipped; --page is honored."""
+    ok = True
+    total_hits = 0
+    link_regexes = (_STYLE_ANY_LINK_MACRO_RE, _STYLE_BARE_URL_RE)
+    for _, en_root, ru_root in module_roots():
+        for root in (en_root, ru_root):
+            for f in list(_iter_files(root / "pages", ".adoc")) + list(_iter_files(root / "partials", ".adoc")):
+                if not _page_allowed(f):
+                    continue
+                lines = _read_lines(f)
+                if lines is None:
+                    continue
+                excluded = _excluded_ref_lines(f)
+                scan_lines = _join_unclosed_link_brackets(lines, excluded, link_regexes)
+                hits = []
+                for i, line in enumerate(scan_lines, 1):
+                    if i in excluded:
+                        continue
+                    for link, text in _iter_link_labels(line):
+                        if any(regex.search(text) for regex in _LINK_TEXT_FORMATTING_RES):
+                            hits.append((i, link))
+                if hits:
+                    ok = False
+                    total_hits += len(hits)
+                    print(f"FILE     {_format_path(f)}")
+                    for i, link in hits:
+                        print(f"  {_format_location(f, i)}: {link}  (link text contains inline formatting)")
+    if ok:
+        print("OK: no link text contains font formatting.")
+    else:
+        print(f"\nTotal: {total_hits} link(s) with formatted text.")
     return ok
 
 
@@ -7141,6 +7254,7 @@ CHECKS = {
     "pages-table-header": check_pages_table_header,
     "pages-shell-block-lang": check_pages_shell_block_lang,
     "pages-link-new-tab": check_pages_link_new_tab,
+    "pages-link-text-markup": check_pages_link_text_markup,
     "pages-link-text-comma": check_pages_link_text_comma,
     "pages-xref-own-product": check_pages_xref_own_product,
     "pages-image-alt": check_pages_image_alt,
@@ -7252,6 +7366,7 @@ FAMILIES = {
         "table-header":       {"pages": "pages-table-header"},
         "shell-block-lang":   {"pages": "pages-shell-block-lang"},
         "link-new-tab":       {"pages": "pages-link-new-tab"},
+        "link-text-markup":   {"pages": "pages-link-text-markup"},
         "xref-own-product":   {"pages": "pages-xref-own-product"},
         "image-alt":          {"pages": "pages-image-alt"},
         "icon-svg":           {"pages": "pages-icon-svg"},
@@ -7340,6 +7455,7 @@ RULE_IDS = {
     "pages-table-header":         "ST18",
     "pages-shell-block-lang":     "ST19",
     "pages-link-new-tab":         "ST10",
+    "pages-link-text-markup":     "ST22",
     "pages-xref-own-product":    "ST11",
     "pages-image-alt":            "ST12",
     "pages-icon-svg":             "ST20",
@@ -7393,6 +7509,7 @@ SUMMARIES = {
     "pages-table-header":          "every table needs a header row once includes are flattened",
     "pages-shell-block-lang":      "a $-prompted block needs [source,console] and vice versa",
     "pages-link-new-tab":          "every external link opens in a new tab with opts=nofollow",
+    "pages-link-text-markup":      "link labels carry no monospace, bold, or italic formatting",
     "pages-xref-own-product":      "internal xref: must not name this product's own component",
     "pages-image-alt":             "every image:: needs alt text",
     "pages-icon-svg":              "every inline icon (image:) uses .svg, not a raster format",
@@ -7461,6 +7578,7 @@ RULE_FLAGS = {
     "pages-table-header":          "table has no header row",
     "pages-shell-block-lang":      "wrong/missing [source,console]",
     "pages-link-new-tab":          "link missing ^ / opts=nofollow",
+    "pages-link-text-markup":      "link text has font formatting",
     "pages-xref-own-product":      "xref: names its own product",
     "pages-image-alt":             "image with no alt text",
     "pages-icon-svg":              "inline icon not .svg",

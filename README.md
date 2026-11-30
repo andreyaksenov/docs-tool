@@ -56,7 +56,7 @@ Rules are grouped into seven **families**:
 | `chars`  | invisible chars, trailing whitespace, unicode dashes, RU/Latin homoglyphs, Cyrillic in EN files |
 | `markup` | stray backticks, unbalanced block delimiters, comma-corrupted link text                  |
 | `refs`   | broken `<<...>>`/`xref:`/`include:`/`image:` targets, missing automatic xref text, orphaned pages/partials/examples/images/tags |
-| `style`  | `ё`/`Ё`, un-italicized file paths, table-cell periods, curly quotes, ©/®/™, missing page attributes, heading punctuation/markup, empty table cells |
+| `style`  | `ё`/`Ё`, un-italicized file paths, table-cell periods, curly quotes, ©/®/™, missing page attributes, heading punctuation/markup, formatted link text, empty table cells |
 | `terms`  | EN term translated to a non-house-style RU word (glossary-driven)                        |
 | `l10n`   | line-count / structure / nav parity, link & literal parity, untranslated lines, `examples/` and image-dimension parity |
 | `links`  | external `http(s)` links — `404`, permanent redirect, dead host (network; opt-in)        |
@@ -395,6 +395,7 @@ produce findings for `--broken` and `--missing-xref-text`; every `--orphaned` ta
 | `ST19` | `check style --shell-block-lang` | $-prompted block not [source,console] |
 | `ST20` | `check style --icon-svg` | inline icon (`image:`) is not `.svg` |
 | `ST21` | `check style --xref-title` | capitalized xref link text no longer matches the target section title |
+| `ST22` | `check style --link-text-markup` | link text has monospace, bold, or italic formatting |
 
 Heuristic family — treat findings as a review list, not a hard gate.
 
@@ -610,6 +611,20 @@ Heuristic family — treat findings as a review list, not a hard gate.
   ```bash
   ./docs_tool.py check style --xref-title --auto-external-root
   ./docs_tool.py check style --xref-title --page adbm-dr.adoc
+  ```
+
+- **`ST22` · `check style --link-text-markup`** — link labels must be plain text,
+  without monospace (`` `...` ``), bold (`*...*`), or italic (`_..._`) formatting.
+  Checks `xref:`/`link:` macros and bare external HTTP(S) links in pages and partials.
+  Only the visible first positional attribute is inspected, so `^`,
+  `opts=nofollow`, and other link options are not mistaken for formatting. Quoted
+  labels, nested inline macros, and multiline labels are supported. Escaped markers,
+  ordinary identifier underscores, comments, and literal/listing blocks are skipped.
+  For example, write ``xref:check.adoc[check_orphaned_files]``, not
+  ``xref:check.adoc[`check_orphaned_files`]``.
+  ```bash
+  ./docs_tool.py check style --link-text-markup
+  ./docs_tool.py check style --link-text-markup --page resource_groups.adoc
   ```
 
 ### `terms` — controlled vocabulary

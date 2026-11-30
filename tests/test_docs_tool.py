@@ -558,6 +558,96 @@ class PagesLinkTextCommaTests(FixtureTestCase):
         self.assertIn("p.adoc:1:", out)
 
 
+class PagesLinkTextMarkupTests(FixtureTestCase):
+    """ST22 (--link-text-markup): link labels must not carry font styles."""
+
+    def _page(self, body, lang="en"):
+        self.antora_yml(lang, "TEST")
+        self.write(f"{lang}/modules/ROOT/pages/p.adoc", body)
+
+    def test_reported_xref_monospace_is_flagged(self):
+        self._page(
+            "If files remain, use "
+            "xref:reference/gp_toolkit/gp_check_orphaned_files.adoc"
+            "[`gp_toolkit.gp_check_orphaned_files`].\n",
+        )
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertFalse(ok)
+        self.assertIn("p.adoc:1:", out)
+        self.assertIn("gp_toolkit.gp_check_orphaned_files", out)
+        self.assertIn("link text contains inline formatting", out)
+        self.assertIn("Total: 1 link(s) with formatted text.", out)
+
+    def test_bold_and_italic_labels_are_flagged_for_all_link_forms(self):
+        self._page(
+            "xref:first.adoc[*First page*]\n"
+            "link:https://example.com/docs[_External docs_^,opts=nofollow]\n"
+            "https://example.com/reference[**Reference**^,opts=nofollow]\n",
+        )
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertFalse(ok)
+        self.assertIn("Total: 3 link(s) with formatted text.", out)
+
+    def test_plain_labels_options_identifiers_and_escaped_markers_pass(self):
+        self._page(
+            "xref:first.adoc[First page]\n"
+            "xref:first.adoc[]\n"
+            "xref:first.adoc[file_name and 2 * 3 * 4]\n"
+            "xref:first.adoc[\\*literal\\* \\_literal\\_ \\`literal\\`]\n"
+            "link:https://example.com/docs[External docs^,opts=nofollow]\n"
+            "https://example.com/reference[Reference^,opts=nofollow]\n"
+            "link:https://example.com/docs[role=docs]\n",
+        )
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertTrue(ok, out)
+
+    def test_formatting_in_quoted_label_with_comma_is_flagged(self):
+        self._page(
+            'link:https://example.com/docs["Read `this`, then continue^",opts=nofollow]\n'
+        )
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertFalse(ok)
+        self.assertIn("Read `this`, then continue", out)
+
+    def test_nested_inline_macro_is_clean_but_does_not_hide_formatting(self):
+        self._page(
+            "link:https://example.com/one[gg-icon:github[] Full notes^,opts=nofollow]\n"
+            "link:https://example.com/two[gg-icon:github[] Full *notes*^,opts=nofollow]\n",
+        )
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertFalse(ok)
+        self.assertNotIn("example.com/one", out)
+        self.assertIn("example.com/two", out)
+        self.assertIn("Total: 1 link(s) with formatted text.", out)
+
+    def test_comments_and_literal_blocks_are_skipped(self):
+        self._page(
+            "// xref:first.adoc[`First page`]\n"
+            "////\nxref:first.adoc[*First page*]\n////\n"
+            "----\nlink:https://example.com/docs[_Docs_]\n----\n"
+            "....\nhttps://example.com/docs[`Docs`]\n....\n",
+        )
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertTrue(ok, out)
+
+    def test_multiline_labels_are_checked_once_at_the_opening_line(self):
+        self._page(
+            "xref:first.adoc[Read the\n`first page`]\n"
+            "https://example.com/docs[\"External\n*documentation*^\",opts=nofollow]\n",
+        )
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertFalse(ok)
+        self.assertIn("p.adoc:1:", out)
+        self.assertIn("p.adoc:3:", out)
+        self.assertIn("Total: 2 link(s) with formatted text.", out)
+
+    def test_ru_partials_are_checked(self):
+        self.write("ru/modules/ROOT/partials/snippet.adoc", "См. xref:first.adoc[_Первую страницу_].\n")
+        ok, out = self.run_check(dt.check_pages_link_text_markup)
+        self.assertFalse(ok)
+        self.assertIn(str(Path("ru/modules/ROOT/partials/snippet.adoc")), out)
+
+
 class ExternalLinkAttrsTests(unittest.TestCase):
     """Unit tests for _iter_external_link_attrs / _missing_link_decoration
     -- no filesystem needed."""
@@ -6715,7 +6805,7 @@ class FamilySelectionTests(unittest.TestCase):
             {"pages-no-yo", "pages-file-path-italics", "pages-table-cell-periods",
              "pages-no-curly-quotes", "pages-no-copyright-symbols",
              "pages-required-attrs", "pages-heading-no-period", "pages-heading-no-markup",
-             "pages-table-empty-cells", "pages-link-new-tab", "pages-xref-own-product",
+             "pages-table-empty-cells", "pages-link-new-tab", "pages-link-text-markup", "pages-xref-own-product",
              "pages-image-alt", "pages-icon-svg", "pages-xref-title", "pages-admonition-caption",
              "pages-heading-article", "pages-heading-gerund", "pages-table-header",
              "pages-shell-block-lang"},
