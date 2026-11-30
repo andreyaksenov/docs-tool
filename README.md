@@ -11,6 +11,26 @@ and `check`/`sync` refuse to start rather than report a clean pass over files
 they never read. `check --repo PATH` (repeatable) points it at one or more other
 repos instead — see [Checking other repos](#checking-other-repos).
 
+## Table of contents
+
+- [Get it](#get-it)
+- [Usage](#usage)
+- [Output](#output)
+- [Rules](#rules)
+  - [`chars` — Unicode / encoding](#chars--unicode--encoding)
+  - [`markup` — AsciiDoc syntax](#markup--asciidoc-syntax)
+  - [`refs` — Antora reference resolution](#refs--antora-reference-resolution)
+  - [`style` — Arenadata style guide](#style--arenadata-style-guide)
+  - [`terms` — controlled vocabulary](#terms--controlled-vocabulary)
+  - [`l10n` — EN↔RU parity](#l10n--enru-parity)
+  - [`links` — external URL health](#links--external-url-health)
+- [Scoping with `--page`](#scoping-with---page)
+- [Checking other repos](#checking-other-repos)
+- [Sync](#sync)
+- [Screen text extraction](#screen-text-extraction)
+- [Tab completion (optional)](#tab-completion-optional)
+- [Tests](#tests)
+
 ## Get it
 
 ```bash
