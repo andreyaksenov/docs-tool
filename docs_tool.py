@@ -3334,10 +3334,32 @@ def check_examples_no_trailing_whitespace() -> bool:
     return _check_no_trailing_whitespace(files, "examples")
 
 
+_UNICODE_DASH_DETAILS = {
+    "‑": ("non-breaking hyphen", "-"),
+    "–": ("en dash", "--"),
+    "—": ("em dash", "--"),
+}
+
+
+def _unicode_dash_context(line, start):
+    left = start
+    right = start + 1
+    while left > 0 and (line[left - 1].isalnum() or line[left - 1] in "_-‑–—"):
+        left -= 1
+    while right < len(line) and (line[right].isalnum() or line[right] in "_-‑–—"):
+        right += 1
+    return line[left:right]
+
+
 def check_pages_no_unicode_dashes() -> bool:
-    """Flag non-breaking hyphens and en/em dashes in en/ru pages/partials."""
+    """Flag non-breaking hyphens and en/em dashes in en/ru pages/partials.
+    House style uses ASCII '-' for hyphens and '--' for dashes. Every
+    occurrence is reported with its Unicode name, codepoint, local context,
+    and replacement."""
     ok = True
     total_hits = 0
+    total_lines = 0
+    total_files = 0
     for _, en_root, ru_root in module_roots():
         for root in (en_root, ru_root):
             for f in list(_iter_files(root / "pages", ".adoc")) + list(_iter_files(root / "partials", ".adoc")):
@@ -3346,17 +3368,31 @@ def check_pages_no_unicode_dashes() -> bool:
                 lines = _read_lines(f)
                 if lines is None:
                     continue
-                hits = list(_first_match_hits(lines, UNICODE_DASH_RE))
+                hits = [(i, m.start(), l, m.group())
+                        for i, l in enumerate(lines, 1)
+                        for m in UNICODE_DASH_RE.finditer(l)]
                 if hits:
                     ok = False
                     total_hits += len(hits)
+                    total_lines += len({i for i, _, _, _ in hits})
+                    total_files += 1
                     print(f"FILE     {_format_path(f)}")
-                    for i, col, l in hits:
-                        print(f"  {_format_location(f, i, col)}: {l}")
+                    for i, start, l, char in hits:
+                        name, replacement = _UNICODE_DASH_DETAILS[char]
+                        context = _unicode_dash_context(l, start)
+                        fixed = UNICODE_DASH_RE.sub(
+                            lambda m: _UNICODE_DASH_DETAILS[m.group()][1], context)
+                        exception = (" unless preventing a line break is intentional"
+                                     if char == "‑" else "")
+                        print(f"  {_format_location(f, i, start + 1)}: {name} (U+{ord(char):04X}) "
+                              f"in `{context}`; use `{fixed}`{exception}")
     if ok:
         print("OK: no non-breaking hyphen (‑), en dash (–) or em dash (—) characters found in pages.")
     else:
-        print(f"\nTotal: {total_hits} line(s) with Unicode dash/hyphen characters.")
+        print(f"\nTotal: {total_hits} occurrence{'' if total_hits == 1 else 's'} "
+              f"on {total_lines} line{'' if total_lines == 1 else 's'} "
+              f"in {total_files} file{'' if total_files == 1 else 's'}.")
+        print("House style: use ASCII `-` for hyphens and `--` for dashes.")
     return ok
 
 

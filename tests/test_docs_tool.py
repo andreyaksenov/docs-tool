@@ -1379,9 +1379,37 @@ class UnicodeDashesTests(FixtureTestCase):
         ok, out = self.run_check(dt.check_pages_no_unicode_dashes)
 
         self.assertFalse(ok)
-        self.assertIn(f"{en_page}:1:13:", out)
-        self.assertIn(f"{ru_page}:1:19:", out)
-        self.assertIn("Total: 2 line(s) with Unicode dash/hyphen characters.", out)
+        self.assertIn(f"{en_page}:1:13: non-breaking hyphen (U+2011) "
+                      "in `ansible‑playbook`; use `ansible-playbook` unless preventing a line break is intentional", out)
+        self.assertIn(f"{ru_page}:1:19: non-breaking hyphen (U+2011) "
+                      "in `ansible‑playbook`; use `ansible-playbook` unless preventing a line break is intentional", out)
+        self.assertIn("Total: 2 occurrences on 2 lines in 2 files.", out)
+        self.assertIn("House style: use ASCII `-` for hyphens and `--` for dashes.", out)
+
+    def test_every_occurrence_has_a_named_character_context_and_replacement(self):
+        page = self.write("en/modules/ROOT/pages/p.adoc",
+                          "Server‑Side and SSE‑S3\nMarch 1–15 — March 16–20\n")
+
+        ok, out = self.run_check(dt.check_pages_no_unicode_dashes)
+
+        self.assertFalse(ok)
+        self.assertIn(f"{page}:1:7: non-breaking hyphen (U+2011) "
+                      "in `Server‑Side`; use `Server-Side` unless preventing a line break is intentional", out)
+        self.assertIn(f"{page}:1:20: non-breaking hyphen (U+2011) "
+                      "in `SSE‑S3`; use `SSE-S3` unless preventing a line break is intentional", out)
+        self.assertIn(f"{page}:2:8: en dash (U+2013) in `1–15`; use `1--15`", out)
+        self.assertIn(f"{page}:2:12: em dash (U+2014) in `—`; use `--`", out)
+        self.assertIn(f"{page}:2:22: en dash (U+2013) in `16–20`; use `16--20`", out)
+        self.assertIn("Total: 5 occurrences on 2 lines in 1 file.", out)
+
+    def test_single_occurrence_total_uses_singular_wording(self):
+        page = self.write("en/modules/ROOT/pages/p.adoc", "before—after\n")
+
+        ok, out = self.run_check(dt.check_pages_no_unicode_dashes)
+
+        self.assertFalse(ok)
+        self.assertIn(f"{page}:1:7: em dash (U+2014) in `before—after`; use `before--after`", out)
+        self.assertIn("Total: 1 occurrence on 1 line in 1 file.", out)
 
     def test_ascii_hyphen_passes(self):
         self.write("en/modules/ROOT/pages/p.adoc", "Run `ansible-playbook`.\n")

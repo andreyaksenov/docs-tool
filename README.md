@@ -116,9 +116,10 @@ OK: no ё/Ё characters found in ru/ pages.
 
 $ ./docs_tool.py check chars --dashes
 FILE     en/modules/ROOT/pages/table_partitioning.adoc
-  en/modules/ROOT/pages/table_partitioning.adoc:821:97: … for dates March 1–15 and …
+  en/modules/ROOT/pages/table_partitioning.adoc:821:97: en dash (U+2013) in `1–15`; use `1--15`
 
-Total: 1 line(s) with Unicode dash/hyphen characters.
+Total: 1 occurrence on 1 line in 1 file.
+House style: use ASCII `-` for hyphens and `--` for dashes.
 ```
 
 Every finding starts with an uppercase label and a path, so runs are easy to `grep`
@@ -195,6 +196,10 @@ own ID/Command/Flags table.
 
 - **`CH04` · `check chars --dashes`** — no literal non-breaking hyphen (`‑`),
   en dash (`–`) or em dash (`—`); house style uses ASCII `-` for hyphens and `--` for dashes.
+  Every occurrence is reported with its Unicode name and code point, local context,
+  and suggested replacement. Non-breaking-hyphen findings note that keeping U+2011
+  is acceptable when preventing a line break is intentional. The summary counts
+  occurrences, lines, and files.
   ```bash
   ./docs_tool.py check chars --dashes
   ./docs_tool.py check chars --dashes --page resource_groups.adoc
