@@ -22,10 +22,12 @@ passphrase|парольная фраза|парольн<> фраз<>|
 host|хост|хост<>|
 master host|мастер-хост|мастер-хост<>|
 standby master host|резервный мастер-хост|резервн<> мастер-хост<>|
+coordinator host|координатор-хост|координатор-хост<>|
+coordinator host|хост координатора|хост<> координатор<>|
+standby coordinator host|резервный координатор-хост|резервн<> координатор-хост<>|
+standby coordinator host|резервный хост координатора|резервн<> хост<> координатор<>|
 segment host|сегмент-хост|сегмент-хост<>|
 firewall|межсетевой экран|межсетев<> экран<>|
-topic|статья|стать<>|
-section|раздел|раздел<>|
 NIC bonding|объединение сетевых интерфейсов|объединен<> сетев<> интерфейс<>|
 interconnect|интерконнект|интерконнект<>|
 interconnect network|интерконнект-сеть|интерконнект-сет<>|
@@ -63,7 +65,6 @@ CIDR notation|CIDR-нотация|CIDR-нотаци<>|
 plain text|обычный текст|обычн<> текст<>|
 Key distribution center|Key distribution center|Key distribution center|do-not-translate
 mapping|сопоставление|сопоставлени<>|
-default|по умолчанию|умолчани<>|
 realm|область|област<>|
 principal|принципал|принципал<>|
 fully qualified domain name|полное доменное имя|полн<> доменн<> имя|
@@ -146,7 +147,6 @@ writable table|пишущая таблица|пишущ<> таблиц<>|
 leaf partition|листовая партиция|листов<> партици<>|
 security definer|контекст безопасности (определяющий контекст безопасности)|контекст<> безопасност<>|
 shared library|разделяемая библиотека|разделяем<> библиотек<>|standard RU CS term (cf. "разделяемый объект" for .so)
-transform|трансформация|трансформаци<>|
 leakproof|герметичная|герметичн<>|the LEAKPROOF function attribute (no side effects observable to security-barrier-protected data)
 leakproof|негерметичная|негерметичн<>|sense: the negated form ("not leakproof" / "non-leakproof" functions)
 autocommit|автофиксация|автофиксаци<>|the implicit-commit-per-statement mode; longest-first key ordering keeps this from colliding with "commit"
