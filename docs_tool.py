@@ -6105,8 +6105,6 @@ def _should_probe(url):
     caller allow-listed with --allow-domain."""
     if "{" in url or "}" in url:
         return False
-    if url.endswith(".git"):
-        return False  # a VCS clone remote (git clone URL.git), not a web page
     if _URL_PLACEHOLDER_RE.search(url):
         return False
     host = _host_of(url)
@@ -6715,7 +6713,7 @@ def check_pages_link_new_tab() -> bool:
     `opts=nofollow`. Quoted link text and multiline attribute lists are
     supported. Hosts in NOFOLLOW_EXEMPT_HOSTS still need a new tab but not
     nofollow. Uses the external-link filter to skip placeholders, private
-    hosts, Git remotes, comments, and literal blocks."""
+    hosts, comments, and literal blocks."""
     ok = True
     total_hits = 0
     for _, en_root, ru_root in module_roots():

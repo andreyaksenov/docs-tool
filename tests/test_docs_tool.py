@@ -835,6 +835,19 @@ class PagesLinkNewTabTests(FixtureTestCase):
         self.assertFalse(ok)
         self.assertIn("greenplum.org", out)
 
+    def test_git_remote_with_empty_attrs_is_flagged(self):
+        self._page("Clone https://github.com/arenadata/plcontainer.git[]:\n")
+        ok, out = self.run_check(dt.check_pages_link_new_tab)
+        self.assertFalse(ok)
+        self.assertIn("plcontainer.git", out)
+        self.assertIn("missing ^ and opts=nofollow", out)
+
+    def test_decorated_git_remote_is_ok(self):
+        self._page("Clone https://github.com/arenadata/plcontainer.git"
+                   "[PL/Container repository^,opts=nofollow].\n")
+        ok, out = self.run_check(dt.check_pages_link_new_tab)
+        self.assertTrue(ok, out)
+
     def test_xref_is_exempt(self):
         self._page("See xref:other.adoc[Other page] for details.\n")
         ok, out = self.run_check(dt.check_pages_link_new_tab)
@@ -854,7 +867,6 @@ class PagesLinkNewTabTests(FixtureTestCase):
         self._page(
             "For example: _\\http://FQDN:8081_.\n"
             "Or directly: http://10.92.40.107:11200 in a browser.\n"
-            "Clone via https://github.com/arenadata/foo.git if needed.\n"
         )
         ok, out = self.run_check(dt.check_pages_link_new_tab)
         self.assertTrue(ok, out)
@@ -7712,7 +7724,7 @@ class ExternalLinkExtractionTests(unittest.TestCase):
         self.assertFalse(dt._should_probe("http://localhost:8080/"))
         self.assertFalse(dt._should_probe("https://{host}/page"))
         self.assertFalse(dt._should_probe("https://host.example/TODO"))
-        self.assertFalse(dt._should_probe("https://github.com/org/repo.git"))
+        self.assertTrue(dt._should_probe("https://github.com/org/repo.git"))
         self.assertFalse(dt._should_probe("https://docs.example.org/guide"))   # RFC 2606, suffix
         self.assertTrue(dt._should_probe("https://docs.arenadata.io/guide"))
 

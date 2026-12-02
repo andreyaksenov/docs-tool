@@ -498,11 +498,12 @@ Heuristic family — treat findings as a review list, not a hard gate.
   new tab (`^`, or the `window=_blank` alternative) with `opts=nofollow` set, e.g.
   `https://greenplum.org/[Greenplum^,opts=nofollow]`. `xref:` (internal links) is
   exempt. A bare URL with no `[...]` at all is flagged too — it structurally can't
-  carry either marker. Only checks what `check links` (`LK01`) would also treat as
-  a real, live link — its `_should_probe` filter skips a private/placeholder host
-  (`http://FQDN:PORT`, `10.x`, `*.internal`), a `.git` clone remote, and a bare URL
-  that's backslash-escaped or formatting-wrapped (`_http://FQDN:8081_`) — "point
-  your browser at `http://HOST:PORT`" instructions aren't links to decorate.
+  carry either marker. Its `_should_probe` filter skips a private/placeholder host
+  (`http://FQDN:PORT`, `10.x`, `*.internal`) and a bare URL that's backslash-escaped
+  or formatting-wrapped (`_http://FQDN:8081_`) — "point your browser at
+  `http://HOST:PORT`" instructions aren't links to decorate. Git clone remotes are
+  checked too: write `https://github.com/org/repo.git[repository^,opts=nofollow]`,
+  not `https://github.com/org/repo.git[]`.
   Handles two cases verified against real Asciidoctor: the link text can be quoted
   (a comma in it forces `["text^",opts=nofollow]`, caret before the closing quote
   rather than the comma — MK04's own fix for the comma), and the `[...]` can span
@@ -820,8 +821,9 @@ avoid cascading mismatches. LN01/LN02/LN04/LN05/LN08 are unchanged.
   `----`/`....` blocks; a bare URL that's backslash-escaped (`\http://x`) or wrapped
   in a formatting pair (`_http://x_`, `` `http://x` ``); RFC 2606 example hosts;
   `localhost`; private / link-local IPs; doc placeholders (`http://FQDN:PORT`,
-  `*.internal`, `10.x`, a bare `HOST`); `*.git` clone URLs; unresolved
-  `{attributes}`; and any host passed to `--allow-domain`.
+  `*.internal`, `10.x`, a bare `HOST`); unresolved `{attributes}`; and any host
+  passed to `--allow-domain`. Public `*.git` clone URLs are checked like other
+  HTTP(S) links.
 
   ```bash
   ./docs_tool.py check links
