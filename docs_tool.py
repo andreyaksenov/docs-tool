@@ -6265,8 +6265,20 @@ def _probe_many(urls, on_done=None):
                 on_done(counter["n"], total, probe)
         return probe
 
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        return list(zip(urls, ex.map(one, urls)))
+    ex = ThreadPoolExecutor(max_workers=workers)
+    futures = []
+    interrupted = False
+    try:
+        futures = [ex.submit(one, url) for url in urls]
+        probes = [future.result() for future in futures]
+    except KeyboardInterrupt:
+        interrupted = True
+        for future in futures:
+            future.cancel()
+        raise
+    finally:
+        ex.shutdown(wait=not interrupted)
+    return list(zip(urls, probes))
 
 
 class _LinkProgress:
@@ -8589,36 +8601,44 @@ def run_extract_text(head=None, base=None, lang="eng+rus", page=None):
     fd, output_name = tempfile.mkstemp(prefix="docs-tool-ocr-", suffix=".txt")
     ok = True
     progress = _OcrProgress(len(image_paths))
-    with os.fdopen(fd, "w", encoding="utf-8") as output:
-        for path in image_paths:
-            progress.start(path)
-            output.write(f"===== {path.as_posix()} =====\n")
-            error = None
-            try:
-                result = _run_tesseract(tesseract, path, lang)
-            except OSError as exc:
-                error = str(exc)
-            else:
-                if result.returncode != 0:
-                    error = (result.stderr.decode("utf-8", errors="replace").strip()
-                             or f"tesseract exited with status {result.returncode}")
-            if error is not None:
-                ok = False
-                output.write(f"[OCR ERROR: {error}]\n\n")
-                progress.clear()
-                print(f"ERROR  {_format_path(path)}\n  {error}", file=sys.stderr)
-                progress.finish_one()
-                continue
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            for path in image_paths:
+                progress.start(path)
+                output.write(f"===== {path.as_posix()} =====\n")
+                error = None
+                try:
+                    result = _run_tesseract(tesseract, path, lang)
+                except OSError as exc:
+                    error = str(exc)
+                else:
+                    if result.returncode != 0:
+                        error = (result.stderr.decode("utf-8", errors="replace").strip()
+                                 or f"tesseract exited with status {result.returncode}")
+                if error is not None:
+                    ok = False
+                    output.write(f"[OCR ERROR: {error}]\n\n")
+                    progress.clear()
+                    print(f"ERROR  {_format_path(path)}\n  {error}", file=sys.stderr)
+                    progress.finish_one()
+                    continue
 
-            text = result.stdout.decode("utf-8", errors="replace")
-            output.write(text)
-            if text and not text.endswith("\n"):
+                text = result.stdout.decode("utf-8", errors="replace")
+                output.write(text)
+                if text and not text.endswith("\n"):
+                    output.write("\n")
                 output.write("\n")
-            output.write("\n")
-            if not text.strip():
-                progress.clear()
-                print(f"warning: no text recognized in {_format_path(path)}", file=sys.stderr)
-            progress.finish_one()
+                if not text.strip():
+                    progress.clear()
+                    print(f"warning: no text recognized in {_format_path(path)}", file=sys.stderr)
+                progress.finish_one()
+    except KeyboardInterrupt:
+        progress.clear()
+        try:
+            os.unlink(output_name)
+        except OSError:
+            pass
+        raise
     progress.done()
     print(f"TEXT  {_format_path(output_name)}")
     return ok
@@ -9295,4 +9315,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nInterrupted by user.", file=sys.stderr)
+        sys.exit(130)

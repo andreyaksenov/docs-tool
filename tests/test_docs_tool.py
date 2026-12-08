@@ -12,14 +12,17 @@ instead of running against this repo's real content -- that keeps them
 independent of whatever docs currently exist here.
 """
 import contextlib
+import http.server
 import io
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -6686,6 +6689,118 @@ class ExtractTextTests(unittest.TestCase):
         self.assertIn("first.png", output)
         self.assertIn("second.png", output)
         self.assertTrue(output.endswith("\n"))
+
+
+@unittest.skipUnless(os.name == "posix", "SIGINT subprocess tests require POSIX")
+class InterruptionTests(unittest.TestCase):
+    DT = str(Path(__file__).resolve().parent.parent / "docs_tool.py")
+
+    def setUp(self):
+        self._tmpdir = tempfile.mkdtemp(prefix="docs_tool_interrupt_")
+        self.root = Path(self._tmpdir)
+        self.write("en/modules/ROOT/pages/index.adoc", "= Index\n")
+
+    def tearDown(self):
+        shutil.rmtree(self._tmpdir, ignore_errors=True)
+
+    def write(self, rel_path, content):
+        path = self.root / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def popen(self, args, env=None):
+        return subprocess.Popen(
+            [sys.executable, self.DT, *args], cwd=self.root, env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True)
+
+    def assert_interrupted(self, proc):
+        out, err = proc.communicate(timeout=10)
+        self.assertEqual(proc.returncode, 130, err)
+        self.assertIn("Interrupted by user.", err)
+        self.assertNotIn("Traceback (most recent call last)", err)
+        return out, err
+
+    def test_extract_text_cleans_up_partial_output(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        ready = self.root / "tesseract-ready"
+        tesseract = bin_dir / "tesseract"
+        tesseract.write_text(
+            f"#!{sys.executable}\n"
+            "import os\n"
+            "import time\n"
+            "from pathlib import Path\n"
+            "Path(os.environ['DOCS_TOOL_TEST_READY']).write_text('ready')\n"
+            "time.sleep(2)\n", encoding="utf-8")
+        tesseract.chmod(0o755)
+        self.write("en/modules/ROOT/images/new.png", "image")
+        tmp_dir = self.root / "tmp"
+        tmp_dir.mkdir()
+        env = dict(os.environ,
+                   PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""),
+                   TMPDIR=str(tmp_dir), DOCS_TOOL_TEST_READY=str(ready))
+        proc = self.popen(["extract-text"], env=env)
+        try:
+            deadline = time.monotonic() + 5
+            while not ready.exists() and time.monotonic() < deadline:
+                self.assertIsNone(proc.poll())
+                time.sleep(0.02)
+            self.assertTrue(ready.exists(), "fake Tesseract did not start")
+            self.assertEqual(len(list(tmp_dir.glob("docs-tool-ocr-*.txt"))), 1)
+
+            proc.send_signal(signal.SIGINT)
+            self.assert_interrupted(proc)
+            self.assertEqual(list(tmp_dir.glob("docs-tool-ocr-*.txt")), [])
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+    def test_links_cancel_queued_probes(self):
+        started = threading.Event()
+        release = threading.Event()
+        requests = []
+        lock = threading.Lock()
+
+        class BlockingHandler(http.server.BaseHTTPRequestHandler):
+            def do_HEAD(self):
+                with lock:
+                    requests.append(self.path)
+                    if len(requests) >= 3:
+                        started.set()
+                release.wait(10)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BlockingHandler)
+        server_thread = threading.Thread(target=server.serve_forever)
+        server_thread.start()
+        proc = None
+        try:
+            port = server.server_address[1]
+            urls = "\n".join(f"http://127.1:{port}/{i}" for i in range(20))
+            self.write("en/modules/ROOT/pages/index.adoc", "= Links\n\n" + urls + "\n")
+            proc = self.popen(["check", "links", "--timeout", "30"])
+            self.assertTrue(started.wait(5), "link probes did not start")
+
+            proc.send_signal(signal.SIGINT)
+            time.sleep(0.2)
+            release.set()
+            self.assert_interrupted(proc)
+            self.assertLess(len(requests), 20)
+        finally:
+            release.set()
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+            server.shutdown()
+            server.server_close()
+            server_thread.join()
 
 
 @unittest.skipUnless(dt.argcomplete, "argcomplete not installed")

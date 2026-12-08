@@ -65,7 +65,8 @@ executable on `PATH`.
 
 Run with no arguments to print the full command list. A run exits `0` if everything
 passed, `1` if any rule found something, `2` on a usage or setup error (bad flag,
-missing glossary, wrong directory — nothing was checked). `list` labels each
+missing glossary, wrong directory — nothing was checked), and `130` if interrupted
+with Ctrl+C. `list` labels each
 family `suggest: block` / `suggest: warn` as advisory metadata only; the exit code
 is the same for every family.
 
@@ -972,7 +973,8 @@ gets one `extracting text: N/M` line per image. With no new or updated images,
 the command exits `0` without creating a file. An empty OCR result produces a
 warning but does not fail the run. If an image fails, its error is recorded in
 the combined file, the remaining images are still processed, and the command
-exits `2` after printing the file path.
+exits `2` after printing the file path. Interrupting the command deletes the
+incomplete output file.
 
 ## Tab completion (optional)
 
