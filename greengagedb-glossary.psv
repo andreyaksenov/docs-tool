@@ -63,8 +63,9 @@ connection|подключение|подключени<>|sense: the client's act
 connection|соединение|соединени<>|sense: the link/channel itself (e.g. SSL connection, connection string, replication connection)
 CIDR notation|CIDR-нотация|CIDR-нотаци<>|
 plain text|обычный текст|обычн<> текст<>|
+plain text|в открытом виде|открыт<> вид<>|unencrypted/cleartext rendering
 Key distribution center|Key distribution center|Key distribution center|do-not-translate
-mapping|сопоставление|сопоставлени<>|
+mapping|сопоставление|сопостав<>|noun and verbal renderings
 realm|область|област<>|
 principal|принципал|принципал<>|
 fully qualified domain name|полное доменное имя|полн<> доменн<> имя|
