@@ -77,7 +77,7 @@ Rules are grouped into seven **families**:
 | `chars`  | invisible chars, trailing whitespace, unicode dashes, RU/Latin homoglyphs, Cyrillic in EN files |
 | `markup` | stray backticks, unbalanced block delimiters, comma-corrupted link text                  |
 | `refs`   | broken `<<...>>`/`xref:`/`include:`/`image:` targets, missing automatic xref text, orphaned pages/partials/examples/images/tags |
-| `style`  | `ё`/`Ё`, un-italicized file paths, table-cell periods, curly quotes, ©/®/™, missing page attributes, heading punctuation/markup, formatted link text, empty table cells |
+| `style`  | `ё`/`Ё`, un-italicized file paths, table-cell periods, curly quotes, ©/®/™, missing page attributes, heading punctuation/markup, formatted link text, empty table cells, list-item punctuation |
 | `terms`  | EN term translated to a non-house-style RU word (glossary-driven)                        |
 | `l10n`   | line-count / structure / nav parity, link & literal parity, untranslated lines, `examples/` and image-dimension parity |
 | `links`  | external `http(s)` links — `404`, permanent redirect, dead host (network; opt-in)        |
@@ -422,6 +422,7 @@ produce findings for `--broken` and `--missing-xref-text`; every `--orphaned` ta
 | `ST20` | `check style --icon-svg` | inline icon (`image:`) is not `.svg` |
 | `ST21` | `check style --xref-title` | capitalized xref link text no longer matches the target section title |
 | `ST22` | `check style --link-text-markup` | link text has monospace, bold, or italic formatting |
+| `ST23` | `check style --list-item-punctuation` | uppercase plain-text list item ends with `;` |
 
 Heuristic family — treat findings as a review list, not a hard gate.
 
@@ -652,6 +653,20 @@ Heuristic family — treat findings as a review list, not a hard gate.
   ```bash
   ./docs_tool.py check style --link-text-markup
   ./docs_tool.py check style --link-text-markup --page resource_groups.adoc
+  ```
+
+- **`ST23` · `check style --list-item-punctuation`** · beta — an unordered list
+  item that continues a sentence and ends with `;` should start with a lowercase
+  letter. Only unformatted uppercase starts are reported. Items whose visible
+  content starts with bold, italic, monospace, a link, or an xref are skipped
+  because their punctuation depends on context. Items ending with `.` and items
+  with no closing punctuation are valid. Nested list markers and lists in table
+  cells are supported; leading inline anchors are ignored when examining the
+  visible start. Comments and literal/listing blocks are skipped. Capitalized
+  product names and acronyms can make findings heuristic, so review their context.
+  ```bash
+  ./docs_tool.py check style --list-item-punctuation
+  ./docs_tool.py check style --list-item-punctuation --page resource_groups.adoc
   ```
 
 ### `terms` — controlled vocabulary

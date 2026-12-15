@@ -7263,6 +7263,64 @@ def check_pages_heading_gerund() -> bool:
     return ok
 
 
+_LIST_ITEM_RE = re.compile(r'^[ \t]*\*{1,5}[ \t]+(\S.*)$')
+_LIST_INLINE_ANCHOR_RE = re.compile(
+    r'^(?:\[#[\w-]+(?:\.[\w-]+)*\]|\[\[[\w-]+(?:,[^\]]*)?\]\])\s*'
+)
+_LIST_FORMATTED_START_RE = re.compile(
+    r'^(?:`+|\*{1,2}(?=\S)|_{1,2}(?=\S)|(?:xref|link):[^\s\[]+\[|https?://)'
+)
+
+
+def check_pages_list_item_punctuation() -> bool:
+    """Semicolon-terminated unordered list items continuing a sentence must
+    start with a lowercase letter. Only unformatted uppercase starts are
+    reported. Items whose visible text starts with bold, italic, monospace,
+    a link, or an xref are skipped because their punctuation depends on context.
+    Period-terminated items and items with no closing punctuation are valid.
+    Leading inline anchors are ignored when examining the visible start.
+    Comments and literal/listing blocks are skipped. Capitalized product names
+    and acronyms can make the finding heuristic, so review context."""
+    ok = True
+    total_hits = 0
+    for _, en_root, ru_root in module_roots():
+        for root in (en_root, ru_root):
+            for f in list(_iter_files(root / "pages", ".adoc")) + list(_iter_files(root / "partials", ".adoc")):
+                if not _page_allowed(f):
+                    continue
+                lines = _read_lines(f)
+                if lines is None:
+                    continue
+                excluded = _excluded_ref_lines(f)
+                hits = []
+                for i, line in enumerate(lines, 1):
+                    if i in excluded:
+                        continue
+                    m = _LIST_ITEM_RE.match(line)
+                    if not m:
+                        continue
+                    content = m.group(1).rstrip()
+                    if not content.endswith(';'):
+                        continue
+                    visible = _LIST_INLINE_ANCHOR_RE.sub('', content, count=1)
+                    formatted = _LIST_FORMATTED_START_RE.match(visible) is not None
+                    if formatted or not visible[:1] or not visible[0].isupper():
+                        continue
+                    hits.append((i, line.strip()))
+                if hits:
+                    ok = False
+                    total_hits += len(hits)
+                    print(f"FILE     {_format_path(f)}")
+                    for i, line in hits:
+                        print(f"  {_format_location(f, i)}: {line}  "
+                              "(start a semicolon-terminated item with a lowercase letter)")
+    if ok:
+        print("OK: list-item capitalization and punctuation are consistent.")
+    else:
+        print(f"\nTotal: {total_hits} semicolon-terminated list item(s) with uppercase plain-text starts.")
+    return ok
+
+
 # --------------------------------------------------------------------------
 # CHECK REGISTRY
 # --------------------------------------------------------------------------
@@ -7301,6 +7359,7 @@ CHECKS = {
     "pages-shell-block-lang": check_pages_shell_block_lang,
     "pages-link-new-tab": check_pages_link_new_tab,
     "pages-link-text-markup": check_pages_link_text_markup,
+    "pages-list-item-punctuation": check_pages_list_item_punctuation,
     "pages-link-text-comma": check_pages_link_text_comma,
     "pages-xref-own-product": check_pages_xref_own_product,
     "pages-image-alt": check_pages_image_alt,
@@ -7326,6 +7385,7 @@ BETA_CHECKS = {
     "pages-file-path-italics",
     "pages-link-parity",
     "pages-literal-parity",
+    "pages-list-item-punctuation",
     "pages-ru-latin-homoglyphs",
     "pages-structure-parity",
     "pages-table-cell-periods",
@@ -7413,6 +7473,7 @@ FAMILIES = {
         "shell-block-lang":   {"pages": "pages-shell-block-lang"},
         "link-new-tab":       {"pages": "pages-link-new-tab"},
         "link-text-markup":   {"pages": "pages-link-text-markup"},
+        "list-item-punctuation": {"pages": "pages-list-item-punctuation"},
         "xref-own-product":   {"pages": "pages-xref-own-product"},
         "image-alt":          {"pages": "pages-image-alt"},
         "icon-svg":           {"pages": "pages-icon-svg"},
@@ -7502,6 +7563,7 @@ RULE_IDS = {
     "pages-shell-block-lang":     "ST19",
     "pages-link-new-tab":         "ST10",
     "pages-link-text-markup":     "ST22",
+    "pages-list-item-punctuation": "ST23",
     "pages-xref-own-product":    "ST11",
     "pages-image-alt":            "ST12",
     "pages-icon-svg":             "ST20",
@@ -7556,6 +7618,7 @@ SUMMARIES = {
     "pages-shell-block-lang":      "a $-prompted block needs [source,console] and vice versa",
     "pages-link-new-tab":          "every external link opens in a new tab with opts=nofollow",
     "pages-link-text-markup":      "link labels carry no monospace, bold, or italic formatting",
+    "pages-list-item-punctuation": "semicolon-terminated list items with unformatted uppercase starts",
     "pages-xref-own-product":      "internal xref: must not name this product's own component",
     "pages-image-alt":             "every image:: needs alt text",
     "pages-icon-svg":              "every inline icon (image:) uses .svg, not a raster format",
@@ -7625,6 +7688,7 @@ RULE_FLAGS = {
     "pages-shell-block-lang":      "wrong/missing [source,console]",
     "pages-link-new-tab":          "link missing ^ / opts=nofollow",
     "pages-link-text-markup":      "link text has font formatting",
+    "pages-list-item-punctuation": "uppercase plain-text item ends with ;",
     "pages-xref-own-product":      "xref: names its own product",
     "pages-image-alt":             "image with no alt text",
     "pages-icon-svg":              "inline icon not .svg",

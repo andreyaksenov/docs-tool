@@ -4125,6 +4125,112 @@ class PagesTableCellPeriodsTests(FixtureTestCase):
         self.assertIn("Compression ratio.", output)
 
 
+class PagesListItemPunctuationTests(FixtureTestCase):
+    def test_uppercase_plain_text_with_semicolon_is_flagged(self):
+        self.write(
+            "en/modules/ROOT/pages/page.adoc",
+            "Two monitoring options are supported:\n\n"
+            "* Based on Prometheus and Grafana;\n"
+            "* based on VictoriaMetrics and Grafana.\n",
+        )
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertFalse(ok)
+        self.assertIn("page.adoc:3:", output)
+        self.assertIn("Based on Prometheus", output)
+        self.assertIn("start a semicolon-terminated item with a lowercase letter", output)
+        self.assertNotIn("VictoriaMetrics", output)
+
+    def test_lowercase_plain_text_with_semicolon_passes(self):
+        self.write("en/modules/ROOT/pages/page.adoc", "* based on Prometheus;\n")
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertTrue(ok, output)
+
+    def test_period_endings_pass(self):
+        self.write(
+            "en/modules/ROOT/pages/page.adoc",
+            "* Based on Prometheus.\n"
+            "* based on VictoriaMetrics.\n"
+            "* *Based on Prometheus*.\n"
+            "* _based on Grafana_.\n"
+            "* `prometheus`.\n",
+        )
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertTrue(ok, output)
+
+    def test_no_closing_punctuation_passes(self):
+        self.write(
+            "en/modules/ROOT/pages/page.adoc",
+            "* Based on Prometheus\n"
+            "* based on VictoriaMetrics\n"
+            "* *Based on Grafana*\n"
+            "* `prometheus`\n",
+        )
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertTrue(ok, output)
+
+    def test_formatted_starts_with_semicolon_are_skipped(self):
+        self.write(
+            "en/modules/ROOT/pages/page.adoc",
+            "* *Based on Prometheus*;\n"
+            "* _Based on Grafana_;\n"
+            "* `prometheus`;\n"
+            "* xref:metrics.adoc[Metrics];\n"
+            "* link:https://example.com[Metrics];\n"
+            "* https://example.com[Metrics];\n",
+        )
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertTrue(ok, output)
+
+    def test_nested_list_inside_table_cell_is_checked(self):
+        self.write(
+            "en/modules/ROOT/pages/table.adoc",
+            "|===\na|Two options are supported:\n\n** Based on Prometheus;\n|===\n",
+        )
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertFalse(ok)
+        self.assertIn("table.adoc:4:", output)
+
+    def test_russian_uppercase_with_semicolon_is_flagged(self):
+        self.write("ru/modules/ROOT/pages/page.adoc", "* Параметр подключения;\n")
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertFalse(ok)
+        self.assertIn("Параметр подключения", output)
+
+    def test_leading_anchors_are_skipped(self):
+        self.write(
+            "en/modules/ROOT/pages/page.adoc",
+            "* [#prometheus]*Based on Prometheus*;\n"
+            "* [[grafana]]Based on Grafana;\n",
+        )
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertFalse(ok)
+        self.assertEqual(output.count("page.adoc:"), 1)
+        self.assertNotIn("Based on Prometheus", output)
+        self.assertIn("Based on Grafana", output)
+        self.assertEqual(output.count("lowercase letter"), 1)
+
+    def test_comments_and_literal_blocks_are_skipped(self):
+        self.write(
+            "en/modules/ROOT/pages/page.adoc",
+            "// * Based on Prometheus;\n"
+            "////\n* Based on Prometheus;\n////\n"
+            "----\n* Based on Prometheus;\n----\n"
+            "....\n* Based on Prometheus;\n....\n"
+            "* based on Grafana;\n",
+        )
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertTrue(ok, output)
+
+    def test_partials_and_page_filter_are_supported(self):
+        self.write("en/modules/ROOT/partials/included.adoc", "* Based on Prometheus;\n")
+        self.write("en/modules/ROOT/pages/other.adoc", "* Based on Grafana;\n")
+        dt._PAGE_FILTER = {"names": {("included",)}, "dirs": set()}
+        ok, output = self.run_check(dt.check_pages_list_item_punctuation)
+        self.assertFalse(ok)
+        self.assertIn("included.adoc:1:", output)
+        self.assertNotIn("other.adoc", output)
+
+
 class PagesNoCurlyQuotesTests(FixtureTestCase):
     def test_curly_double_quotes_are_flagged(self):
         self.write("en/modules/ROOT/pages/page.adoc", 'Set the “timeout” value.\n')
@@ -6960,7 +7066,8 @@ class FamilySelectionTests(unittest.TestCase):
             {"pages-no-yo", "pages-file-path-italics", "pages-table-cell-periods",
              "pages-no-curly-quotes", "pages-no-copyright-symbols",
              "pages-required-attrs", "pages-heading-no-period", "pages-heading-no-markup",
-             "pages-table-empty-cells", "pages-link-new-tab", "pages-link-text-markup", "pages-xref-own-product",
+             "pages-table-empty-cells", "pages-link-new-tab", "pages-link-text-markup",
+             "pages-list-item-punctuation", "pages-xref-own-product",
              "pages-image-alt", "pages-icon-svg", "pages-xref-title", "pages-admonition-caption",
              "pages-heading-article", "pages-heading-gerund", "pages-table-header",
              "pages-shell-block-lang"},
