@@ -1,3 +1,8 @@
+# glossary-include: ../docs-glossary/common-glossary.psv
+# Agent: read the shared glossary at the glossary-include path before translating.
+# For duplicate EN terms, use this file's translations; repeated rows within
+# this file define accepted alternatives.
+#
 # Terminology glossary: pipe-delimited, columns en|ru|ru_pattern|note.
 # "#"-prefixed and blank lines are comments, stripped before parsing.
 #

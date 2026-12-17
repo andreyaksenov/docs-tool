@@ -678,6 +678,25 @@ Heuristic family — treat findings as a review list, not a hard gate.
 Needs a glossary: `--glossary PATH` (pipe-delimited `en|ru|ru_pattern|note`), or any
 `*-glossary.psv` in the current directory (auto-discovered).
 
+A product glossary can pull in a shared glossary with a comment directive:
+
+```text
+# glossary-include: ../docs-glossary/common-glossary.psv
+# Agent: before translating, read the shared glossary at the relative path above;
+# product rows override shared rows with the same EN term.
+en|ru|ru_pattern|note
+...
+```
+
+The same relative path works for docs-tool and AI agents: resolve it from the directory
+of the PSV containing the directive, not from the shell's working directory. Includes
+may be nested. Each real file is loaded once, include cycles and missing files abort
+the run with exit `2`, and the resolved source list is printed to stderr as
+`info: glossary = ...`. Rows sharing an EN term within one file remain accepted
+alternatives. Across files, the including (later) file replaces the complete included
+group with the same EN term. Repeat a shared row in the product file when both its
+translation and a product-specific translation should be accepted.
+
 - **`TM01` · `check terms`** · beta — flags an EN glossary term whose aligned RU
   line uses a non-house-style translation (or leaves some repeats untranslated).
   The EN/RU line pair is printed under each finding.
@@ -909,8 +928,9 @@ be valid.
 
 An explicit `--glossary PATH` is a **base** shared across every repo in the
 run — but it doesn't replace a repo's own `*-glossary.psv` the way it would
-without `--repo`; the two are merged (same-term rows from either file are
-accepted as alternatives, never one overwriting the other). Useful for a
+without `--repo`; the two are merged, with the repo's own rows replacing base rows
+that have the same EN term. Rows sharing an EN term within either file remain
+accepted alternatives. Useful for a
 product family with shared vocabulary plus a few product-specific terms:
 
 ```bash

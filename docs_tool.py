@@ -380,13 +380,15 @@ def _merged_external_root_specs(auto_dir, explicit_specs):
 # {lookup_key: {"ru_display": {ru_translation, ...}, "patterns": [pattern, ...]}}
 # where each `pattern` is a tuple of compiled regexes (see _compile_glossary_pattern)
 # -- an entry is satisfied if the RU line matches every regex in any one
-# pattern. Multiple glossary rows sharing the same EN term (e.g. the two "session"
-# rows, or an abbreviation given its own row alongside the spelled-out term
-# like "WAL" next to "write-ahead logging") contribute additional
-# alternative patterns/translations under one merged key.
+# pattern. Multiple glossary rows sharing the same EN term within one file
+# (e.g. the two "session" rows, or an abbreviation given its own row alongside
+# the spelled-out term like "WAL" next to "write-ahead logging") contribute
+# alternative patterns/translations under one merged key. An including file's
+# rows replace included rows with the same key.
 GLOSSARY = {}
 
 _GLOSSARY_STEM_TOKEN_RE = re.compile(r'^(.+)<>$')
+_GLOSSARY_INCLUDE_RE = re.compile(r'^\s*#\s*glossary-include:\s*(.*?)\s*$')
 
 
 def _compile_glossary_pattern(ru_pattern: str):
@@ -419,33 +421,79 @@ def _discover_default_glossaries():
 def _load_glossary(paths):
     """Load pipe-delimited en|ru|ru_pattern|note files into lookup entries
     containing display translations and compiled patterns. Lowercase EN text
-    is the key. Rows sharing a key contribute alternative translations and
-    patterns because their senses cannot be distinguished automatically."""
+    is the key. Rows sharing a key within one file contribute alternative
+    translations and patterns because their senses cannot be distinguished
+    automatically. An including file replaces included entries with its keys."""
+    return _load_glossary_with_sources(paths)[0]
+
+
+def _load_glossary_with_sources(paths):
+    """Load glossaries and their recursive `glossary-include` dependencies.
+    Include paths are resolved relative to the file containing the directive.
+    Return the merged glossary and the ordered, de-duplicated source paths."""
     glossary = {}
-    for path_str in paths or []:
-        path = Path(path_str)
+    loaded_paths = []
+    loaded = {}
+    active = []
+
+    def load(path, included_from=None):
+        path = Path(path)
+        path_str = str(path)
+        canonical = path.resolve()
+        active_paths = [item[0] for item in active]
+        if canonical in active_paths:
+            start = active_paths.index(canonical)
+            chain = [item[1] for item in active[start:]] + [path_str]
+            _usage_error("error: glossary include cycle: " + " -> ".join(chain))
+        if canonical in loaded:
+            return loaded[canonical]
         text = _read_text(path)
         if text is None:
-            _usage_error(f"error: --glossary {path_str}: file not found or unreadable")
-        data_lines = [l for l in text.splitlines() if l.strip() and not l.lstrip().startswith("#")]
-        if not data_lines:
-            continue
-        for lineno, line in enumerate(data_lines[1:], 2):  # [0] is the en|ru|ru_pattern|note header
-            fields = line.split("|")
-            if len(fields) != 4:
-                print(f"warning: --glossary {_format_location(path_str, lineno)}: expected 4 '|'-separated fields, "
-                      f"got {len(fields)}, skipping: {line!r}", file=sys.stderr)
+            origin = (f" (included from {_format_location(*included_from)})"
+                      if included_from else "")
+            _usage_error(f"error: --glossary {path_str}: file not found or unreadable{origin}")
+
+        active.append((canonical, path_str))
+        lines = text.splitlines()
+        merged = {}
+        for lineno, line in enumerate(lines, 1):
+            match = _GLOSSARY_INCLUDE_RE.match(line)
+            if not match:
                 continue
-            en_part, ru, ru_pattern, _note = (f.strip() for f in fields)
-            if not en_part or not ru_pattern:
-                print(f"warning: --glossary {_format_location(path_str, lineno)}: skipping row with missing en/ru_pattern: {line!r}",
-                      file=sys.stderr)
-                continue
-            key = en_part.lower()
-            entry = glossary.setdefault(key, {"ru_display": set(), "patterns": []})
-            entry["ru_display"].add(ru)
-            entry["patterns"].append(_compile_glossary_pattern(ru_pattern))
-    return glossary
+            include = match.group(1)
+            if not include:
+                _usage_error(f"error: --glossary {_format_location(path_str, lineno)}: "
+                             "glossary-include needs a path")
+            include_path = (path.parent / Path(include)).resolve()
+            merged.update(load(include_path, (path_str, lineno)))
+        active.pop()
+
+        data_lines = [l for l in lines if l.strip() and not l.lstrip().startswith("#")]
+        file_glossary = {}
+        if data_lines:
+            for lineno, line in enumerate(data_lines[1:], 2):  # [0] is the en|ru|ru_pattern|note header
+                fields = line.split("|")
+                if len(fields) != 4:
+                    print(f"warning: --glossary {_format_location(path_str, lineno)}: expected 4 '|'-separated fields, "
+                          f"got {len(fields)}, skipping: {line!r}", file=sys.stderr)
+                    continue
+                en_part, ru, ru_pattern, _note = (f.strip() for f in fields)
+                if not en_part or not ru_pattern:
+                    print(f"warning: --glossary {_format_location(path_str, lineno)}: skipping row with missing en/ru_pattern: {line!r}",
+                          file=sys.stderr)
+                    continue
+                key = en_part.lower()
+                entry = file_glossary.setdefault(key, {"ru_display": set(), "patterns": []})
+                entry["ru_display"].add(ru)
+                entry["patterns"].append(_compile_glossary_pattern(ru_pattern))
+        merged.update(file_glossary)
+        loaded[canonical] = merged
+        loaded_paths.append(path_str)
+        return merged
+
+    for path_str in paths or []:
+        glossary.update(load(path_str))
+    return glossary, loaded_paths
 
 
 # --------------------------------------------------------------------------
@@ -5770,7 +5818,8 @@ def check_pages_terminology() -> bool:
     accepts suffixes, bare `word` is exact, and all tokens may appear in any
     order. Rows sharing an EN term provide alternative patterns. The count
     comparison is heuristic and favors fewer false positives over catching
-    every omitted repetition. Requires explicit --glossary paths or a local
+    every omitted repetition. Rows sharing an EN term in the winning source
+    provide alternative patterns. Requires explicit --glossary paths or a local
     *-glossary.psv file."""
     if not GLOSSARY:
         _usage_error("error: 'check terms' needs a glossary -- pass --glossary PATH "
@@ -8953,7 +9002,10 @@ def _run_selected(selected, glossary_paths):
             if paths and not glossary_paths:
                 print(f"info: --glossary not passed -- defaulting to discovered "
                       f"{', '.join(paths)}", file=sys.stderr)
-            GLOSSARY = _load_glossary(paths)
+            GLOSSARY, glossary_sources = _load_glossary_with_sources(paths)
+            if glossary_sources != [str(p) for p in paths]:
+                print(f"info: glossary = {', '.join(glossary_sources)} "
+                      "(after glossary-include resolution)", file=sys.stderr)
 
     overall_ok = True
     old_analysis_cache = _EXTERNAL_ANALYSIS_CACHE
@@ -9099,7 +9151,10 @@ def _build_parser():
                         "relying on it.")
     c.add_argument("--glossary", action="append", metavar="PATH",
                    help="Glossary file(s) for 'check terms'. Repeatable. "
-                        "Defaults to *-glossary.psv in the current directory.")
+                        "Defaults to *-glossary.psv in the current directory. "
+                        "A file may use '# glossary-include: PATH' to load another "
+                        "glossary relative to its own directory. Including files "
+                        "override included rows with the same EN term.")
     _add_link_args(c)
 
     sh = sub.add_parser("show", help="One rule's rationale + examples, or 'show all' for every rule.")

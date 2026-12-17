@@ -1802,6 +1802,161 @@ class LoadGlossaryTests(unittest.TestCase):
         self.assertEqual(glossary["session"]["ru_display"], {"сессия, сеанс"})
 
 
+class GlossaryIncludeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="docs_tool_glossary_include_")).resolve()
+        self._cwd = Path.cwd()
+
+    def tearDown(self):
+        os.chdir(self._cwd)
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _write(self, rel_path, body):
+        path = self.root / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    @staticmethod
+    def _glossary(body=""):
+        return "en|ru|ru_pattern|note\n" + body
+
+    def test_include_is_relative_to_containing_file_not_cwd(self):
+        common = self._write(
+            "shared glossaries/common terms.psv",
+            self._glossary("cache|кеш|кеш<>|\n"),
+        )
+        product = self._write(
+            "products/db/product-glossary.psv",
+            "# glossary-include: ../../shared glossaries/common terms.psv\n"
+            + self._glossary("queue|очередь|очеред<>|\n"),
+        )
+        os.chdir(self.root)
+
+        glossary, sources = dt._load_glossary_with_sources([str(product)])
+
+        self.assertEqual(set(glossary), {"cache", "queue"})
+        self.assertEqual(sources, [str(common), str(product)])
+
+    def test_nested_and_duplicate_includes_are_loaded_once_depth_first(self):
+        base = self._write("common/base.psv", self._glossary("cache|кеш|кеш<>|\n"))
+        left = self._write(
+            "common/left.psv",
+            "# glossary-include: base.psv\n" + self._glossary("host|хост|хост<>|\n"),
+        )
+        right = self._write(
+            "common/right.psv",
+            "# glossary-include: base.psv\n" + self._glossary("timeout|тайм-аут|тайм-аут<>|\n"),
+        )
+        product = self._write(
+            "product/product-glossary.psv",
+            "# glossary-include: ../common/left.psv\n"
+            "# glossary-include: ../common/right.psv\n"
+            + self._glossary("queue|очередь|очеред<>|\n"),
+        )
+
+        glossary, sources = dt._load_glossary_with_sources([str(product)])
+
+        self.assertEqual(set(glossary), {"cache", "host", "timeout", "queue"})
+        self.assertEqual(sources, [str(base), str(left), str(right), str(product)])
+        self.assertEqual(len(glossary["cache"]["patterns"]), 1)
+
+    def test_product_rows_replace_all_common_rows_with_same_en(self):
+        self._write(
+            "common.psv",
+            self._glossary(
+                "session|сессия|сесси<>|\n"
+                "session|сеанс|сеанс<>|\n"
+            ),
+        )
+        product = self._write(
+            "product-glossary.psv",
+            "# glossary-include: common.psv\n"
+            + self._glossary("session|сессия|сесси<>|\n"),
+        )
+
+        glossary = dt._load_glossary([str(product)])
+
+        self.assertEqual(glossary["session"]["ru_display"], {"сессия"})
+        self.assertEqual(len(glossary["session"]["patterns"]), 1)
+
+    def test_product_can_repeat_shared_translation_as_an_alternative(self):
+        self._write("common.psv", self._glossary("endpoint|эндпойнт|эндпойнт<>|\n"))
+        product = self._write(
+            "product-glossary.psv",
+            "# glossary-include: common.psv\n"
+            + self._glossary(
+                "endpoint|эндпойнт|эндпойнт<>|\n"
+                "endpoint|конечная точка|конечн<> точк<>|\n"
+            ),
+        )
+
+        glossary = dt._load_glossary([str(product)])
+
+        self.assertEqual(glossary["endpoint"]["ru_display"], {"эндпойнт", "конечная точка"})
+        self.assertEqual(len(glossary["endpoint"]["patterns"]), 2)
+
+    def test_including_file_overrides_its_dependency_at_every_depth(self):
+        self._write("common/base.psv", self._glossary("cache|кеш|кеш<>|\n"))
+        self._write(
+            "common/middle.psv",
+            "# glossary-include: base.psv\n" + self._glossary("cache|кэш|кэш<>|\n"),
+        )
+        product = self._write(
+            "product-glossary.psv",
+            "# glossary-include: common/middle.psv\n" + self._glossary(),
+        )
+
+        glossary = dt._load_glossary([str(product)])
+
+        self.assertEqual(glossary["cache"]["ru_display"], {"кэш"})
+        self.assertEqual(len(glossary["cache"]["patterns"]), 1)
+
+    def test_missing_include_is_usage_error_with_origin(self):
+        product = self._write(
+            "product-glossary.psv",
+            "# glossary-include: missing/common.psv\n" + self._glossary(),
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            dt._load_glossary([str(product)])
+
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("missing/common.psv", err.getvalue())
+        self.assertIn("file not found or unreadable", err.getvalue())
+        self.assertIn(f"included from {product}:1", err.getvalue())
+
+    def test_empty_include_is_usage_error(self):
+        product = self._write(
+            "product-glossary.psv",
+            "# glossary-include:\n" + self._glossary(),
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            dt._load_glossary([str(product)])
+
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn(f"{product}:1: glossary-include needs a path", err.getvalue())
+
+    def test_include_cycle_is_usage_error(self):
+        first = self._write(
+            "first.psv",
+            "# glossary-include: second.psv\n" + self._glossary("host|хост|хост<>|\n"),
+        )
+        second = self._write(
+            "second.psv",
+            "# glossary-include: first.psv\n" + self._glossary("cache|кеш|кеш<>|\n"),
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            dt._load_glossary([str(first)])
+
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("glossary include cycle", err.getvalue())
+        self.assertIn(str(first), err.getvalue())
+        self.assertIn(str(second), err.getvalue())
+
+
 class DiscoverDefaultGlossariesTests(unittest.TestCase):
     """--glossary's fallback: every *-glossary.psv directly under the
     current directory, so a docs repo carrying its own glossary doesn't
@@ -7748,6 +7903,29 @@ class MultiRepoCheckTests(unittest.TestCase):
         self.assertIn("info: glossary =", err)
         self.assertIn("repo-a-glossary.psv", err)
 
+    def test_repo_glossary_overrides_explicit_base_with_same_term(self):
+        base = self._write(
+            self._neutral,
+            "base-glossary.psv",
+            "en|ru|ru_pattern|note\nqueue|список|списк<>|\n",
+        )
+        self._write(
+            self.repo_a,
+            "repo-a-glossary.psv",
+            "en|ru|ru_pattern|note\nqueue|очередь|очеред<>|\n",
+        )
+        self._write(self.repo_a, "en/modules/ROOT/pages/p.adoc", "The queue is full.\n")
+        self._write(self.repo_a, "ru/modules/ROOT/pages/p.adoc", "Список заполнен.\n")
+
+        code, out, err = self._run(
+            "check", "terms", "--repo", str(self.repo_a), "--glossary", str(base)
+        )
+
+        self.assertEqual(code, 1, err)
+        self.assertIn("term 'queue'", out)
+        self.assertIn("expected one of ['очередь']", out)
+        self.assertNotIn("'список'", out)
+
     def test_no_local_glossary_prints_no_merge_note(self):
         base = self._write(
             self._neutral, "base-glossary.psv",
@@ -7758,6 +7936,32 @@ class MultiRepoCheckTests(unittest.TestCase):
         code, out, err = self._run("check", "terms",
                                     "--repo", str(self.repo_a), "--glossary", str(base))
         self.assertNotIn("info: glossary =", err)
+
+    def test_relative_glossary_include_is_resolved_for_each_repo(self):
+        common = self._write(
+            self._tmp,
+            "docs-glossary/common-glossary.psv",
+            "en|ru|ru_pattern|note\ncache|кеш|кеш<>|\n",
+        )
+        for repo in (self.repo_a, self.repo_b):
+            self._write(
+                repo,
+                "product-glossary.psv",
+                "# glossary-include: ../docs-glossary/common-glossary.psv\n"
+                "en|ru|ru_pattern|note\nqueue|очередь|очеред<>|\n",
+            )
+            self._write(repo, "en/modules/ROOT/pages/p.adoc", "The cache is hot and the queue is full.\n")
+            self._write(repo, "ru/modules/ROOT/pages/p.adoc", "Данные сохранены.\n")
+
+        code, out, err = self._run(
+            "check", "terms", "--repo", str(self.repo_a), "--repo", str(self.repo_b)
+        )
+
+        self.assertEqual(code, 1, err)
+        self.assertEqual(out.count("term 'cache'"), 2)
+        self.assertEqual(out.count("term 'queue'"), 2)
+        self.assertEqual(err.count("after glossary-include resolution"), 2)
+        self.assertEqual(err.count(str(common)), 2)
 
     def test_single_repo_run_keeps_the_either_or_glossary_behavior(self):
         """Without --repo, an explicit --glossary still fully replaces
