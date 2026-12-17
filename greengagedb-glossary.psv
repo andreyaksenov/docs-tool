@@ -101,7 +101,7 @@ append-optimized table|оптимизированная для добавлен�
 compression|сжатие|сжати<>|
 partition|партиция|партици<>|
 partition|раздел|раздел<>|sense: window partition (the row subset addressed by `PARTITION BY` / `OVER`), as opposed to a table partition (see: партиция)
-window frame|рамка окна|рамк<>|only the "рамка" stem is required; "окна" is dropped in some concise mentions once established in context (see window_functions.adoc)
+window frame|рамка окна|рамк<>|only the 'рамка' stem is required; 'окна' is dropped in some concise mentions once established in context (see window_functions.adoc)
 subpartition|сабпартиция|сабпартици<>|
 root partitioned table|родительская партиционированная таблица|родительск<> партиционирован<> таблиц<>|
 staging table|staging-таблица|staging-таблиц<>|
@@ -113,10 +113,10 @@ multicolumn index|составной индекс|составн<> индекс<
 cardinality|кардинальность|кардинальност<>|
 an index on the column|индекс по столбцу|индекс<> столбц<>|
 join|соединение|соедин<>|
-self-join|самосоединение|самосоединени<>|compound noun doesn't share a word boundary with the bare "join" stem, needs its own row (established RU term, see select_join.adoc)
+self-join|самосоединение|самосоединени<>|compound noun doesn't share a word boundary with the bare 'join' stem, needs its own row (established RU term, see select_join.adoc)
 product|товар|товар<>|
-breadth-first order|порядок "сначала в ширину"|порядок<> ширин<>|
-depth-first order|порядок "сначала в глубину"|порядок<> глубин<>|
+breadth-first order|порядок 'сначала в ширину'|порядок<> ширин<>|
+depth-first order|порядок 'сначала в глубину'|порядок<> глубин<>|
 nested loop join|соединение с вложенным циклом|соединени<> вложенн<> цикл<>|
 merge join|соединение слиянием|соединени<> слияни<>|
 hash join|хеш-соединение|хеш-соединени<>|
@@ -130,7 +130,7 @@ queued transaction|ожидающая в очереди транзакция|о�
 workfile|spill-файл|spill-файл<>|
 parallel retrieve cursor|параллельный курсор|параллельн<> курсор<>|
 retrieve session|сессия извлечения|сесси<> извлечени<>|pinned instead of the generic session dual-sense: this is a login/auth session (sense 1), not a bounded maintenance operation (sense 2)
-retrieve connection|сессия извлечения|сесси<> извлечени<>|EN distinguishes retrieve connection from retrieve session, but this docs set deliberately translates both as "сессия извлечения" (see retrieve session)
+retrieve connection|сессия извлечения|сесси<> извлечени<>|EN distinguishes retrieve connection from retrieve session, but this docs set deliberately translates both as 'сессия извлечения' (see retrieve session)
 endpoint|конечная точка|конечн<> точк<>|
 WAL sender|процесс отправки WAL|процесс<> отправк<> WAL|
 write-ahead logging|журнал предзаписи|журнал<> предзапис<>|
@@ -152,9 +152,9 @@ readable table|читающая таблица|читающ<> таблиц<>|
 writable table|пишущая таблица|пишущ<> таблиц<>|
 leaf partition|листовая партиция|листов<> партици<>|
 security definer|контекст безопасности (определяющий контекст безопасности)|контекст<> безопасност<>|
-shared library|разделяемая библиотека|разделяем<> библиотек<>|standard RU CS term (cf. "разделяемый объект" for .so)
+shared library|разделяемая библиотека|разделяем<> библиотек<>|standard RU CS term (cf. 'разделяемый объект' for .so)
 leakproof|герметичная|герметичн<>|the LEAKPROOF function attribute (no side effects observable to security-barrier-protected data)
-leakproof|негерметичная|негерметичн<>|sense: the negated form ("not leakproof" / "non-leakproof" functions)
-autocommit|автофиксация|автофиксаци<>|the implicit-commit-per-statement mode; longest-first key ordering keeps this from colliding with "commit"
+leakproof|негерметичная|негерметичн<>|sense: the negated form ('not leakproof' / 'non-leakproof' functions)
+autocommit|автофиксация|автофиксаци<>|the implicit-commit-per-statement mode; longest-first key ordering keeps this from colliding with 'commit'
 ordered-set aggregate|агрегат упорядоченного набора|агрегат<> упорядоченн<> набор<>|
 hypothetical-set aggregate|агрегат гипотетического набора|агрегат<> гипотетическ<> набор<>|
