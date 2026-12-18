@@ -2605,6 +2605,102 @@ class TagsOrphanedTests(FixtureTestCase):
             shutil.rmtree(external_root, ignore_errors=True)
 
 
+class DuplicateNavTests(FixtureTestCase):
+    def test_repeated_target_ignores_label_and_list_depth(self):
+        nav = self.write(
+            "en/modules/ROOT/nav.adoc",
+            "* xref:guide.adoc[Guide]\n"
+            "* xref:other.adoc[Other]\n"
+            "** xref:guide.adoc[A different label]\n",
+        )
+
+        ok, out = self.run_check(dt.check_nav_duplicate_entries)
+
+        self.assertFalse(ok)
+        self.assertIn("ADVISORY", out)
+        self.assertIn("duplicate xref target: guide.adoc; 2 occurrences", out)
+        self.assertIn(f"{nav}:1", out)
+        self.assertIn(f"{nav}:3", out)
+        self.assertIn("Advisory: repeated targets can be intentional", out)
+
+    def test_duplicate_across_recursively_included_partials(self):
+        nav = self.write(
+            "en/modules/ROOT/nav.adoc",
+            "include::partial$menu.adoc[]\n* xref:guide.adoc[Guide]\n",
+        )
+        menu = self.write(
+            "en/modules/ROOT/partials/menu.adoc",
+            "include::partial$nested.adoc[]\n",
+        )
+        nested = self.write(
+            "en/modules/ROOT/partials/nested.adoc",
+            "** xref:guide.adoc[Nested guide]\n",
+        )
+
+        ok, out = self.run_check(dt.check_nav_duplicate_entries)
+
+        self.assertFalse(ok)
+        self.assertIn("2 occurrences", out)
+        self.assertIn(f"{nav}:2", out)
+        self.assertIn(f"{nested}:1", out)
+        self.assertNotIn(f"{menu}:", out)
+
+    def test_equivalent_local_resource_ids_are_the_same_target(self):
+        self.antora_yml("en", "TEST")
+        self.write("en/modules/ROOT/pages/guide.adoc", "= Guide\n")
+        nav = self.write(
+            "en/modules/ROOT/nav.adoc",
+            "* xref:guide.adoc[Guide]\n"
+            "* xref:ROOT:guide.adoc[Root guide]\n"
+            "* xref:TEST:ROOT:guide.adoc[Component guide]\n",
+        )
+
+        ok, out = self.run_check(dt.check_nav_duplicate_entries)
+
+        self.assertFalse(ok)
+        self.assertIn("guide.adoc; 3 occurrences", out)
+        for lineno in (1, 2, 3):
+            self.assertIn(f"{nav}:{lineno}", out)
+
+    def test_distinct_fragments_are_not_duplicates(self):
+        self.write("en/modules/ROOT/pages/guide.adoc", "= Guide\n")
+        self.write(
+            "en/modules/ROOT/nav.adoc",
+            "* xref:guide.adoc#install[Install]\n* xref:guide.adoc#upgrade[Upgrade]\n",
+        )
+
+        ok, out = self.run_check(dt.check_nav_duplicate_entries)
+
+        self.assertTrue(ok, out)
+        self.assertIn("OK: no duplicate xref targets", out)
+
+    def test_same_target_in_separate_modules_or_languages_is_not_duplicated(self):
+        for lang in ("en", "ru"):
+            for module in ("ROOT", "howto"):
+                self.write(
+                    f"{lang}/modules/{module}/nav.adoc",
+                    "* xref:guide.adoc[Guide]\n",
+                )
+
+        ok, out = self.run_check(dt.check_nav_duplicate_entries)
+
+        self.assertTrue(ok, out)
+
+    def test_commented_and_literal_entries_are_ignored(self):
+        self.write(
+            "en/modules/ROOT/nav.adoc",
+            "* xref:guide.adoc[Guide]\n"
+            "// * xref:guide.adoc[Commented]\n"
+            "----\n"
+            "* xref:guide.adoc[Literal]\n"
+            "----\n",
+        )
+
+        ok, out = self.run_check(dt.check_nav_duplicate_entries)
+
+        self.assertTrue(ok, out)
+
+
 class PagesOrphanedTests(FixtureTestCase):
     """check_pages_orphaned (RF02). Reachability here means *a nav.adoc
     entry*, deliberately -- NOT "something, somewhere links to it".
@@ -6180,7 +6276,7 @@ class RuleExampleTests(unittest.TestCase):
     def test_page_examples_follow_source_filter_support(self):
         for rid in ("RF01", "RF07", "ST01", "CH02", "CH07", "LN04", "LN08"):
             self.assertTrue(any("--page" in c for c, _ in self._examples(rid)), rid)
-        for rid in ("RF02", "RF03", "RF04", "RF05", "RF06", "LN05"):
+        for rid in ("RF02", "RF03", "RF04", "RF05", "RF06", "RF08", "LN05"):
             self.assertFalse(any("--page" in c for c, _ in self._examples(rid)), rid)
 
     def test_no_example_mentions_verbose(self):
@@ -6692,7 +6788,7 @@ class BranchPageFilterTests(unittest.TestCase):
         self.assertNotIn("unchanged.adoc", out.getvalue())
         self.assertNotIn("missing-unselected.adoc", out.getvalue())
 
-    def test_branch_scope_skips_orphaned_checks(self):
+    def test_branch_scope_skips_repository_global_checks(self):
         self.write("en/modules/ROOT/pages/reference/changed.adoc",
                    "= Changed\n\nNew text.\n")
         self._commit_all()
@@ -6709,7 +6805,8 @@ class BranchPageFilterTests(unittest.TestCase):
         self.assertIn("=== RF07  check refs --missing-xref-text ===\nOK:", out.getvalue())
         for rid in ("RF02", "RF03", "RF04", "RF05", "RF06"):
             self.assertIn(f"=== {rid}  check refs --orphaned", out.getvalue())
-        self.assertEqual(out.getvalue().count("SKIP: repository-global check"), 5)
+        self.assertIn("=== RF08  check refs --duplicate-nav ===", out.getvalue())
+        self.assertEqual(out.getvalue().count("SKIP: repository-global check"), 6)
         self.assertNotIn("ORPHANED", out.getvalue())
 
 
@@ -7230,7 +7327,8 @@ class FamilySelectionTests(unittest.TestCase):
         self.assertEqual(
             set(dt._resolve_family_selection("refs", None, None)),
             {"pages-broken-refs", "pages-orphaned", "partials-orphaned",
-             "examples-orphaned", "images-orphaned", "tags-orphaned", "pages-missing-xref-text"},
+             "examples-orphaned", "images-orphaned", "tags-orphaned", "pages-missing-xref-text",
+             "nav-duplicate-entries"},
         )
 
     def test_whole_chars_family_skips_opt_in_trailing_whitespace(self):
@@ -7449,6 +7547,24 @@ class CliRoutingTests(unittest.TestCase):
             code, out, err = self._run(*args)
             self.assertEqual(code, 0, err)
             self.assertIn("opt-in", out)
+
+    def test_duplicate_nav_runs_and_is_labelled_advisory(self):
+        nav = Path(self._tmp) / "en/modules/ROOT/nav.adoc"
+        nav.write_text(
+            "* xref:guide.adoc[Guide]\n* xref:guide.adoc[Guide again]\n",
+            encoding="utf-8",
+        )
+
+        code, out, err = self._run("check", "refs", "--duplicate-nav")
+        self.assertEqual(code, 1, err)
+        self.assertIn("ADVISORY", out)
+        self.assertIn("2 occurrences", out)
+
+        for args in (("list",), ("list", "rules"), ("show", "RF08")):
+            code, out, err = self._run(*args)
+            self.assertEqual(code, 0, err)
+            self.assertIn("advisory", out)
+        self.assertIn("suggest: warn", out)
 
     def test_target_flag_is_accepted(self):
         code, _, err = self._run("check", "refs", "--orphaned", "--target", "images")

@@ -68,7 +68,9 @@ passed, `1` if any rule found something, `2` on a usage or setup error (bad flag
 missing glossary, wrong directory — nothing was checked), and `130` if interrupted
 with Ctrl+C. `list` labels each
 family `suggest: block` / `suggest: warn` as advisory metadata only; the exit code
-is the same for every family.
+is the same for every family. Individual advisory rules are labelled
+`[advisory: suggest warn]`; their findings are review items because the reported
+pattern can be intentional.
 
 Rules are grouped into seven **families**:
 
@@ -76,7 +78,7 @@ Rules are grouped into seven **families**:
 |----------|------------------------------------------------------------------------------------------|
 | `chars`  | invisible chars, trailing whitespace, unicode dashes, RU/Latin homoglyphs, Cyrillic in EN files |
 | `markup` | stray backticks, unbalanced block delimiters, comma-corrupted link text                  |
-| `refs`   | broken `<<...>>`/`xref:`/`include:`/`image:` targets, missing automatic xref text, orphaned pages/partials/examples/images/tags |
+| `refs`   | broken `<<...>>`/`xref:`/`include:`/`image:` targets, missing automatic xref text, orphaned pages/partials/examples/images/tags, duplicate navigation targets |
 | `style`  | `ё`/`Ё`, un-italicized file paths, table-cell periods, curly quotes, ©/®/™, missing page attributes, heading punctuation/markup, formatted link text, empty table cells, list-item punctuation |
 | `terms`  | EN term translated to a non-house-style RU word (glossary-driven)                        |
 | `l10n`   | line-count / structure / nav parity, link & literal parity, untranslated lines, `examples/` and image-dimension parity |
@@ -94,7 +96,7 @@ Rules are grouped into seven **families**:
 There is no `check all` — name the families you want. `links` reaches the network
 and only runs when you ask for it by name.
 
-`--page` scopes per-file checks to matching pages/partials. Orphan checks print
+`--page` scopes per-file checks to matching pages/partials. Orphan and duplicate-nav checks print
 `SKIP: repository-global check; not applicable with --page.` instead of running. Nav parity
 (LN05) does the same except with `--page BRANCH` when the branch changes a `nav.adoc` or one of
 its included nav partials; in that case it runs, including for nav-only changes and deletions.
@@ -131,6 +133,7 @@ by kind:
 | `FILE` | header for the `path:line:col:` findings indented under it |
 | `BROKEN` | a reference that doesn't resolve, an external URL failure in `check links`, or an automatic xref label that its target cannot supply |
 | `ORPHANED` | a file nothing points at — no line, the whole file is the finding |
+| `ADVISORY` | a duplicate navigation target to review; repetition can be intentional |
 | `MISSING` | an EN or RU counterpart that doesn't exist |
 | `INVALID` | a raster image whose dimensions cannot be read |
 | `DIFF` | an EN/RU pair that diverged — a one-line banner, then differing lines or other pair details |
@@ -283,10 +286,12 @@ own ID/Command/Flags table.
 | `RF01` | `check refs --broken` | dead `<<...>>` / xref / include / image |
 | `RF02`–`RF06` | `check refs --orphaned [--target …]` | defined but never referenced |
 | `RF07` | `check refs --missing-xref-text` | target cannot supply automatic xref text |
+| `RF08` | `check refs --duplicate-nav` | repeated target in one navigation tree (advisory) |
 
 Reference resolution always scans the whole site. `--page` narrows which source files
-produce findings for `--broken` and `--missing-xref-text`; every `--orphaned` target is repository-global and prints
-`SKIP` instead of running. Bare `check refs` without `--page` runs all three groups.
+produce findings for `--broken` and `--missing-xref-text`; every `--orphaned` target and
+`--duplicate-nav` are repository-global and print `SKIP` instead of running.
+Bare `check refs` without `--page` runs all four groups.
 
 - **`RF01` · `check refs --broken`** — every shorthand `<<...>>` / `xref:` / `include::` / `image:` /
   `link:` reference resolves to a real file or anchor. Resolution context is built
@@ -397,6 +402,20 @@ produce findings for `--broken` and `--missing-xref-text`; every `--orphaned` ta
   recognized as used. Same two notes as `--broken` above — the generic one when
   nothing was registered at all, the specific one whenever this repo's own
   content happens to reference a component by name that still isn't.
+
+- **`RF08` · `check refs --duplicate-nav`** · advisory (`suggest: warn`) — reports
+  an `xref:` destination repeated within one module's effective navigation. The
+  check follows included nav partials recursively, ignores labels and list depth,
+  and resolves equivalent local resource IDs such as `guide.adoc`,
+  `ROOT:guide.adoc`, and `TEST:ROOT:guide.adoc` to the same page. Different
+  fragments remain distinct. Each module and language is checked independently.
+  Every finding starts with `ADVISORY` and lists the source locations. Repeated
+  targets can be intentional — for example, one page linked from both Concepts
+  and How-to sections — so review the context before removing an entry.
+  Repository-global: `--page` prints `SKIP` instead of narrowing this check.
+  ```bash
+  ./docs_tool.py check refs --duplicate-nav
+  ```
 
 ### `style` — Arenadata style guide
 

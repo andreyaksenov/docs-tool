@@ -44,7 +44,8 @@ Examples:
 
 Heuristic checks (marked "beta" by "list") and sync can misfire on
 legitimate content -- treat their output as a review list, not a hard gate.
-Checks marked "opt-in" run only when explicitly selected.
+Checks marked "advisory" use "suggest: warn" because the reported pattern can
+be intentional. Checks marked "opt-in" run only when explicitly selected.
 """
 import argparse
 import contextlib
@@ -1535,6 +1536,82 @@ def check_nav_structure_parity() -> bool:
         print("OK: nav structure matches for en/ru.")
     else:
         print(f"\nTotal: {mismatch_count} mismatched file(s).")
+    return ok
+
+
+def _nav_xref_occurrences(root: Path, lang_module_roots, lang):
+    """Flatten one module's nav includes and identify each xref destination."""
+    occurrences = []
+    own_name = _own_component_name(lang)
+
+    def collect(file, ancestors):
+        if file in ancestors or not file.is_file():
+            return
+        lines = _read_lines(file)
+        if lines is None:
+            return
+        excluded = _excluded_ref_lines(file)
+        attrs = _collect_doc_attrs(lines)
+        for lineno, line in enumerate(lines, 1):
+            if lineno in excluded:
+                continue
+            match = _NAV_XREF_RE.match(line)
+            if match:
+                raw_target = match.group(2).strip()
+                target = _substitute_attrs(raw_target, attrs)
+                _, _, resolved = _resolve_xref_target(
+                    target, file, lang_module_roots, lang, own_name, [root])
+                if resolved:
+                    target_file, fragment, _, _ = resolved[0]
+                    identity = ("file", str(target_file.resolve()), fragment)
+                else:
+                    identity = ("raw", target)
+                occurrences.append((identity, raw_target, file, lineno))
+            for partial_name in _INCLUDE_PARTIAL_RE.findall(line):
+                collect(root / "partials" / partial_name, ancestors | {file})
+
+    collect(root / "nav.adoc", set())
+    return occurrences
+
+
+def check_nav_duplicate_entries() -> bool:
+    """Advisory: report an xref destination repeated within one module's
+    effective navigation, including recursively included nav partials. Labels
+    and list depth are ignored; fragments remain distinct. Equivalent local
+    resource IDs resolve to the same page. Separate modules and languages are
+    checked independently because overlapping navigation there can be deliberate.
+    Review findings before removing entries: linking one page from two sections
+    can be intentional. Repository-global: the CLI skips this check with --page."""
+    ok = True
+    duplicate_count = 0
+    modules = list(module_roots())
+    for lang, lang_module_roots in (
+            ("en", {name: en_root for name, en_root, _ in modules}),
+            ("ru", {name: ru_root for name, _, ru_root in modules})):
+        for root in lang_module_roots.values():
+            nav = root / "nav.adoc"
+            if not nav.is_file():
+                continue
+            by_target = {}
+            for identity, raw_target, file, lineno in _nav_xref_occurrences(
+                    root, lang_module_roots, lang):
+                by_target.setdefault(identity, []).append((raw_target, file, lineno))
+            for entries in by_target.values():
+                if len(entries) < 2:
+                    continue
+                ok = False
+                duplicate_count += 1
+                raw_target = entries[0][0]
+                print(f"ADVISORY  {_format_path(nav)}  (duplicate xref target: "
+                      f"{raw_target}; {len(entries)} occurrences)")
+                for _, file, lineno in dict.fromkeys(entries):
+                    print(f"  {_format_location(file, lineno)}")
+
+    if ok:
+        print("OK: no duplicate xref targets found in navigation files.")
+    else:
+        print(f"\nTotal: {duplicate_count} duplicate navigation target(s).")
+        print("Advisory: repeated targets can be intentional; review before removing entries.")
     return ok
 
 
@@ -7382,6 +7459,7 @@ CHECKS = {
     "images-dimension-parity": check_images_dimension_parity,
     "images-orphaned": check_images_orphaned,
     "nav-structure-parity": check_nav_structure_parity,
+    "nav-duplicate-entries": check_nav_duplicate_entries,
     "pages-broken-refs": check_pages_broken_refs,
     "pages-missing-xref-text": check_pages_missing_xref_text,
     "pages-file-path-italics": check_pages_file_path_italics,
@@ -7424,6 +7502,11 @@ CHECKS = {
     "partials-orphaned": check_partials_orphaned,
     "tags-orphaned": check_tags_orphaned,
     "links-external": check_links_external,
+}
+
+# Rules with a legitimate repeated-pattern case: show them as suggest: warn.
+_ADVISORY_CHECKS = {
+    "nav-duplicate-entries",
 }
 
 # Checks whose logic is heuristic (no real AsciiDoc parser behind it) and can
@@ -7477,9 +7560,9 @@ _OPT_IN_CHECKS = {
 #                                           a target X
 #   --target all                         -> every target of whatever is selected
 #
-# TIERS is advisory and display-only: `list`/`show` render it as
-# "suggest: block"/"suggest: warn", a hint for what a pre-commit hook should
-# hard-fail on vs. just report. Nothing here changes how the tool exits --
+# TIERS and the per-rule _ADVISORY_CHECKS override are display-only: `list`/`show`
+# render them as "suggest: block"/"suggest: warn", a hint for what a pre-commit
+# hook should hard-fail on vs. just report. Nothing here changes how the tool exits --
 # every run is 0 clean / 1 on findings regardless of family.
 FAMILIES = {
     "chars": {                        # L0 -- Unicode / encoding
@@ -7507,6 +7590,7 @@ FAMILIES = {
                      "examples": "examples-orphaned", "images": "images-orphaned",
                      "tags": "tags-orphaned"},
         "missing-xref-text": {"pages": "pages-missing-xref-text"},
+        "duplicate-nav": {"nav": "nav-duplicate-entries"},
     },
     "style": {                        # L3 -- Arenadata style guide
         "no-yo":              {"pages": "pages-no-yo"},
@@ -7599,6 +7683,7 @@ RULE_IDS = {
     "images-orphaned":            "RF05",
     "tags-orphaned":              "RF06",
     "pages-missing-xref-text":    "RF07",
+    "nav-duplicate-entries":      "RF08",
     "pages-no-yo":                "ST01",
     "pages-file-path-italics":    "ST02",
     "pages-table-cell-periods":   "ST03",
@@ -7649,6 +7734,7 @@ SUMMARIES = {
     "pages-link-text-comma":      "a bare http(s) link's [...] holds 2+ unprotected commas -- always AsciiDoc-broken, never a style choice",
     "pages-broken-refs":           "every xref: / <<...>> / include:: / image: target resolves",
     "pages-missing-xref-text":     "every automatic-label <<...>> target has reference text",
+    "nav-duplicate-entries":       "no repeated xref target within one module's navigation",
     "pages-orphaned":              "every pages/*.adoc reachable from some nav.adoc",
     "partials-orphaned":           "every tag-less partial pulled in by some include::",
     "examples-orphaned":           "every examples/ file pulled in by include::example$",
@@ -7723,6 +7809,7 @@ RULE_FLAGS = {
     "pages-link-text-comma":      "comma-corrupted link bracket",
     "pages-broken-refs":           "dead xref / include / image",
     "pages-missing-xref-text":     "automatic xref label unavailable",
+    "nav-duplicate-entries":       "duplicate target in one nav tree",
     "pages-orphaned":              "defined but never referenced",
     "pages-no-yo":                 "ё in RU files",
     "pages-file-path-italics":     "file path not in italics",
@@ -7776,6 +7863,8 @@ def _rules_table():
             what = RULE_FLAGS.get(primary, SUMMARIES.get(primary, ""))
             if primary in _OPT_IN_CHECKS:
                 what += " [opt-in]"
+            if primary in _ADVISORY_CHECKS:
+                what += " [advisory]"
             rows.append((rid, cmd, what))
     w_id = max(len(r[0]) for r in rows)
     out = ["Rules:"]
@@ -7784,7 +7873,8 @@ def _rules_table():
 
 
 _RULES_IGNORING_PAGE = {
-    "nav-structure-parity", "pages-orphaned", "examples-orphaned", "images-orphaned",
+    "nav-structure-parity", "nav-duplicate-entries", "pages-orphaned",
+    "examples-orphaned", "images-orphaned",
 }
 # Repository-wide questions cannot be narrowed to selected pages. This also
 # covers partial/tag orphan checks, whose functions still support direct
@@ -7793,7 +7883,8 @@ _RULES_IGNORING_PAGE = {
 _GLOBAL_CHECKS = _RULES_IGNORING_PAGE | {"partials-orphaned", "tags-orphaned"}
 _RULES_WITH_EXTERNAL_ROOT = {
     "pages-unbalanced-delimiters", "pages-unbalanced-divs", "pages-broken-refs",
-    "pages-missing-xref-text", "partials-orphaned", "examples-orphaned", "images-orphaned", "tags-orphaned", "pages-xref-title",
+    "pages-missing-xref-text", "nav-duplicate-entries", "partials-orphaned",
+    "examples-orphaned", "images-orphaned", "tags-orphaned", "pages-xref-title",
     "pages-table-header", "examples-no-cyrillic", "examples-no-trailing-whitespace",
     "examples-parity", "images-dimension-parity",
 }
@@ -9272,7 +9363,8 @@ def _list(what, args=None):
     if what == "rules":
         rows = sorted((RULE_IDS[k], _check_command(k),
                        ("  [beta]" if k in BETA_CHECKS else "")
-                       + ("  [opt-in]" if k in _OPT_IN_CHECKS else "")) for k in CHECKS)
+                       + ("  [opt-in]" if k in _OPT_IN_CHECKS else "")
+                       + ("  [advisory]" if k in _ADVISORY_CHECKS else "")) for k in CHECKS)
         for rid, cmd, tags in rows:
             print(f"{rid}  {cmd}{tags}")
         return
@@ -9304,7 +9396,8 @@ def _list(what, args=None):
             primary = targets.get("pages") or next(iter(targets.values()))
             beta = "  [beta]" if primary in BETA_CHECKS else ""
             opt_in = "  [opt-in]" if primary in _OPT_IN_CHECKS else ""
-            print(f"  {RULE_IDS[primary]:<5}--{rule:<21}{SUMMARIES[primary]}{beta}{opt_in}")
+            advisory = "  [advisory: suggest warn]" if primary in _ADVISORY_CHECKS else ""
+            print(f"  {RULE_IDS[primary]:<5}--{rule:<21}{SUMMARIES[primary]}{beta}{opt_in}{advisory}")
             if len(targets) > 1:
                 others = [t for t in targets if t != "pages"]
                 oids = sorted({RULE_IDS[targets[t]] for t in others})
@@ -9344,7 +9437,8 @@ def _show_all():
             print()
         beta = "  [beta]" if key in BETA_CHECKS else ""
         opt_in = "  [opt-in]" if key in _OPT_IN_CHECKS else ""
-        print(f"{rid}  {SUMMARIES.get(key, '')}{beta}{opt_in}")
+        advisory = "  [advisory: suggest warn]" if key in _ADVISORY_CHECKS else ""
+        print(f"{rid}  {SUMMARIES.get(key, '')}{beta}{opt_in}{advisory}")
         _print_examples(key, indent="      ")
     print("\nshow <rule|rule-id>  for one rule's full rationale, exceptions, and "
           "known false positives")
@@ -9358,10 +9452,11 @@ def _show(name):
         _usage_error(f"unknown rule: {name}  (run 'docs_tool list' for the map, "
                      f"or 'docs_tool show all' for every rule with examples)")
     fam = _family_of(_rule_of(key)) or "?"
-    disp = _TIER_DISPOSITION.get(_tier_of(fam), "?")
+    disp = "warn" if key in _ADVISORY_CHECKS else _TIER_DISPOSITION.get(_tier_of(fam), "?")
     beta = "  [beta -- treat findings as a review list, not a hard gate]" if key in BETA_CHECKS else ""
     opt_in = "  [opt-in -- omitted from family/default sweeps]" if key in _OPT_IN_CHECKS else ""
-    print(f"{RULE_IDS[key]}  {_check_command(key)}   (suggest: {disp}){beta}{opt_in}\n")
+    advisory = "  [advisory -- review findings; the repeated pattern can be intentional]" if key in _ADVISORY_CHECKS else ""
+    print(f"{RULE_IDS[key]}  {_check_command(key)}   (suggest: {disp}){beta}{opt_in}{advisory}\n")
     print(SUMMARIES.get(key, ""))
     doc = (CHECKS[key].__doc__ or "").strip()
     if doc:
