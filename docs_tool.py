@@ -5366,27 +5366,44 @@ def check_pages_no_copyright_symbols() -> bool:
 _REQUIRED_PAGE_ATTRS = ("page-productlogo", "page-htmltitle", "description")
 
 
+def _collect_page_attrs(file, root, lang_module_roots, lang):
+    """Collect attributes from a page and its recursively included content,
+    honoring tag selections on every include."""
+    attrs = {}
+    for included_file, only_lines in _collect_include_partials(
+            file, root, lang_module_roots, lang):
+        lines = _read_lines(included_file)
+        if lines is None:
+            continue
+        if only_lines is not None:
+            lines = [line for lineno, line in enumerate(lines, 1)
+                     if lineno in only_lines]
+        attrs.update(_collect_doc_attrs(lines))
+    return attrs
+
+
 def check_pages_required_attrs() -> bool:
     """every
     documentation page needs a product logo and title/description meta
     tags -- set via the `:page-productlogo:`, `:page-htmltitle:`, and
     `:description:` page attributes (SEO recommendations for texts).
-    Reuses _collect_doc_attrs, the same attribute scan
-    _check_refs_in_file uses to resolve `{attr}` substitutions, so an
-    attribute defined anywhere in the file (not just above the title)
-    counts. partials/ are excluded -- they're not standalone pages and
-    carry no metadata of their own."""
+    Attributes may be defined anywhere in the page or in its recursively
+    included content, restricted to the lines selected by include tags.
+    partials/ are excluded as standalone scan targets -- they're not
+    standalone pages and carry no metadata of their own."""
     ok = True
     total_hits = 0
-    for _, en_root, ru_root in module_roots():
-        for root in (en_root, ru_root):
+    modules = list(module_roots())
+    for lang, lang_module_roots in (
+            ("en", {name: en_root for name, en_root, _ in modules}),
+            ("ru", {name: ru_root for name, _, ru_root in modules})):
+        for root in lang_module_roots.values():
             for f in _iter_files(root / "pages", ".adoc"):
                 if not _page_allowed(f):
                     continue
-                lines = _read_lines(f)
-                if lines is None:
+                if _read_lines(f) is None:
                     continue
-                attrs = _collect_doc_attrs(lines)
+                attrs = _collect_page_attrs(f, root, lang_module_roots, lang)
                 missing = [a for a in _REQUIRED_PAGE_ATTRS if a not in attrs]
                 if missing:
                     ok = False
@@ -7885,8 +7902,8 @@ _RULES_WITH_EXTERNAL_ROOT = {
     "pages-unbalanced-delimiters", "pages-unbalanced-divs", "pages-broken-refs",
     "pages-missing-xref-text", "nav-duplicate-entries", "partials-orphaned",
     "examples-orphaned", "images-orphaned", "tags-orphaned", "pages-xref-title",
-    "pages-table-header", "examples-no-cyrillic", "examples-no-trailing-whitespace",
-    "examples-parity", "images-dimension-parity",
+    "pages-table-header", "pages-required-attrs", "examples-no-cyrillic",
+    "examples-no-trailing-whitespace", "examples-parity", "images-dimension-parity",
 }
 
 

@@ -4552,6 +4552,57 @@ class PagesRequiredAttrsTests(FixtureTestCase):
         ok, _ = self.run_check(dt.check_pages_required_attrs)
         self.assertTrue(ok)
 
+    def test_attrs_from_tagged_page_include_pass(self):
+        self.write(
+            "en/modules/ROOT/pages/online.adoc",
+            ":page-htmltitle: Online title\n"
+            ":description: Online description.\n"
+            "// tag::part-01[]\n"
+            ":page-productlogo: adb\n"
+            "// end::part-01[]\n",
+        )
+        self.write(
+            "en/modules/ROOT/pages/offline.adoc",
+            ":page-htmltitle: Offline title\n"
+            ":description: Offline description.\n"
+            "include::page$online.adoc[tag=part-01]\n",
+        )
+        ok, output = self.run_check(dt.check_pages_required_attrs)
+        self.assertTrue(ok, output)
+
+    def test_attrs_from_nested_includes_pass(self):
+        self.write("en/modules/ROOT/partials/metadata.adoc", ":page-productlogo: adb\n")
+        self.write(
+            "en/modules/ROOT/partials/body.adoc",
+            ":page-htmltitle: Page title\n"
+            ":description: Page description.\n"
+            "include::partial$metadata.adoc[]\n",
+        )
+        self.write("en/modules/ROOT/pages/page.adoc", "include::partial$body.adoc[]\n")
+        ok, output = self.run_check(dt.check_pages_required_attrs)
+        self.assertTrue(ok, output)
+
+    def test_attr_outside_selected_include_tag_does_not_count(self):
+        self.write(
+            "en/modules/ROOT/pages/online.adoc",
+            ":page-productlogo: adb\n"
+            ":page-htmltitle: Online title\n"
+            ":description: Online description.\n"
+            "// tag::part-01[]\n"
+            "Included body.\n"
+            "// end::part-01[]\n",
+        )
+        self.write(
+            "en/modules/ROOT/pages/offline.adoc",
+            ":page-htmltitle: Offline title\n"
+            ":description: Offline description.\n"
+            "include::page$online.adoc[tag=part-01]\n",
+        )
+        ok, output = self.run_check(dt.check_pages_required_attrs)
+        self.assertFalse(ok)
+        self.assertIn("offline.adoc  (page-productlogo)", output)
+        self.assertNotIn("online.adoc  (", output)
+
     def test_missing_page_author_is_not_flagged(self):
         """Regression test for a real report: hundreds of pages in
         docs-greengagedb -- almost all bulk-imported/ported reference

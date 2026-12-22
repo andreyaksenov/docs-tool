@@ -487,7 +487,8 @@ Heuristic family — treat findings as a review list, not a hard gate.
 
 - **`ST06` · `check style --required-attrs`** — every page (not partials) must
   set `:page-productlogo:`, `:page-htmltitle:`, and `:description:`, defined
-  anywhere in the file.
+  anywhere in the file or its recursively included content. Include `tag`/`tags`
+  selections are honored, so attributes outside the included regions do not count.
   ```bash
   ./docs_tool.py check style --required-attrs
   ./docs_tool.py check style --required-attrs --page resource_groups.adoc
