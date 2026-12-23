@@ -4464,6 +4464,9 @@ def check_pages_link_parity() -> bool:
 # Inline monospace: the ``double`` form first so a `single` span inside it
 # isn't split out on its own.
 _MONO_SPAN_RE = re.compile(r'``(.+?)``|`([^`]+)`')
+_DESCRIPTION_LIST_LITERAL_RE = re.compile(
+    r'^(?:\[\[[^\]\n]+\]\])?'
+    r'([A-Za-z0-9_-]*[._/,=][A-Za-z0-9_.,/=-]*)::(?:\s|$)')
 # A balanced +...+ / ++...++ passthrough wrapper (`++<=++` -> <=). Anchored
 # and count-matched so a trailing operator like `C++` is left intact.
 _PASSTHROUGH_WRAP_RE = re.compile(r'^(\+{1,3})(.+?)\1$')
@@ -4488,10 +4491,14 @@ def _normalize_literal(tok):
 
 
 def _literal_parity_line_tokens(line):
-    """Normalized inline monospace spans on one line, with parity exclusions."""
+    """Normalized inline monospace spans and code-like description-list terms."""
+    candidates = [m.group(1) or m.group(2) for m in _MONO_SPAN_RE.finditer(line)]
+    term = _DESCRIPTION_LIST_LITERAL_RE.match(line)
+    if term:
+        candidates.append(term.group(1))
     toks = []
-    for m in _MONO_SPAN_RE.finditer(line):
-        tok = _normalize_literal(m.group(1) or m.group(2))
+    for candidate in candidates:
+        tok = _normalize_literal(candidate)
         if (not tok or len(tok) > 80 or tok in _LITERAL_PARITY_IGNORE
                 or not any(c.isalnum() for c in tok)):
             continue
@@ -4500,14 +4507,15 @@ def _literal_parity_line_tokens(line):
 
 
 def check_pages_literal_parity() -> bool:
-    """Compare normalized backticked-literal counts on corresponding EN/RU
-    lines, so moving a literal or dropping only its backticks is a mismatch.
-    Normalize `foo()` to `foo`, unwrap passthroughs, and ignore configured or
-    punctuation-only spans. Comments and literal blocks are skipped; --page is
-    honored. A line-count mismatch skips the pair without cascading findings."""
+    """Compare normalized backticked-literal and code-like description-list-term
+    counts on corresponding EN/RU lines, so moving a literal or dropping only
+    its backticks is a mismatch. Normalize `foo()` to `foo`, unwrap passthroughs,
+    and ignore configured or punctuation-only spans. Comments and literal blocks
+    are skipped; --page is honored. A line-count mismatch skips the pair without
+    cascading findings."""
     return _check_line_token_parity(
         _literal_parity_line_tokens, True,
-        "OK: en/ru pages carry the same back-ticked literals on corresponding lines.",
+        "OK: en/ru pages carry the same literals on corresponding lines.",
         "literal mismatches")
 
 
@@ -7782,7 +7790,7 @@ SUMMARIES = {
     "pages-line-parity":           "EN file and its RU counterpart have the same line count",
     "pages-structure-parity":      "EN and RU structural skeletons must match",
     "pages-link-parity":           "EN and RU must reference the same xref / image / URL targets",
-    "pages-literal-parity":        "EN and RU must carry the same back-ticked literals",
+    "pages-literal-parity":        "EN and RU must carry the same literals",
     "pages-translation":           "RU line still identical to EN, or carrying English stopwords",
     "examples-parity":             "EN and RU examples/ must match (byte / comment-stripped)",
     "nav-structure-parity":        "EN and RU nav.adoc structure must match",
@@ -7853,7 +7861,7 @@ RULE_FLAGS = {
     "pages-line-parity":           "EN/RU line counts differ",
     "pages-structure-parity":      "EN/RU skeletons differ",
     "pages-link-parity":           "EN/RU link targets differ",
-    "pages-literal-parity":        "EN/RU back-ticked literals differ",
+    "pages-literal-parity":        "EN/RU literals differ",
     "pages-translation":           "RU line still English",
     "examples-parity":             "EN/RU examples differ",
     "nav-structure-parity":        "EN/RU nav differs",

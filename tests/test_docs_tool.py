@@ -5787,6 +5787,26 @@ class PagesLiteralParityTests(FixtureTestCase):
         ok, out = self.run_check(dt.check_pages_literal_parity)
         self.assertTrue(ok, out)
 
+    def test_code_like_description_list_term_mismatch_is_flagged(self):
+        self.write("en/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_log_run]]cron.log_run::\n")
+        self.write("ru/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_log_run]]cron,log_run::\n")
+
+        ok, out = self.run_check(dt.check_pages_literal_parity)
+
+        self.assertFalse(ok)
+        self.assertIn("EN 1 / RU 0   `cron.log_run`", out)
+        self.assertIn("EN 0 / RU 1   `cron,log_run`", out)
+
+    def test_translated_description_list_prose_is_ignored(self):
+        self.write("en/modules/ROOT/pages/page.adoc", "[[usage]]Usage::\n")
+        self.write("ru/modules/ROOT/pages/page.adoc", "[[usage]]Использование::\n")
+
+        ok, out = self.run_check(dt.check_pages_literal_parity)
+
+        self.assertTrue(ok, out)
+
     def test_repeated_literal_with_different_count_is_flagged_by_default(self):
         self.write("en/modules/ROOT/pages/page.adoc", "`foo` then it runs.\n")
         self.write("ru/modules/ROOT/pages/page.adoc", "`foo`, затем `foo` запускается.\n")

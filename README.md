@@ -747,7 +747,7 @@ avoid cascading mismatches. LN01/LN02/LN04/LN05/LN08 are unchanged.
 | `LN04` | `check l10n --examples` | EN/RU examples differ |
 | `LN05` | `check l10n --nav` | EN/RU nav differs |
 | `LN06` | `check l10n --links` | EN/RU reference different xref / image / URL targets |
-| `LN07` | `check l10n --literals` | EN/RU carry different back-ticked literals |
+| `LN07` | `check l10n --literals` | EN/RU carry different inline literals or code-like description-list terms |
 | `LN08` | `check l10n --image-dimensions` | EN/RU image dimensions differ |
 
 - **`LN01` · `check l10n --lines`** — every EN `.adoc` has a RU counterpart with
@@ -809,13 +809,15 @@ avoid cascading mismatches. LN01/LN02/LN04/LN05/LN08 are unchanged.
   ```
 
 - **`LN07` · `check l10n --literals`** · beta — EN and RU must carry the same
-  normalized inline monospace spans (`` `...` ``) on corresponding lines: identifiers,
-  SQL keywords, parameter and function names, verbatim error strings. Repetition counts
-  are compared too, so moving a literal to another line or dropping only its backticks
-  is a mismatch. `foo()` and `foo` count as one; a `++...++` wrapper is unwrapped;
-  pure-punctuation spans and `NULL`/`true`/`false` are ignored. Every finding carries
-  clickable EN/RU `path:line` references. Beta: intentional formatting differences can
-  appear here, so treat the output as a review list.
+  normalized inline monospace spans (`` `...` ``) and bare code-like description-list
+  terms (`cron.log_run::`, optionally preceded by an anchor) on corresponding lines:
+  identifiers, SQL keywords, parameter and function names, verbatim error strings.
+  Description-list terms must contain `.`, `_`, `/`, `,`, or `=` so translated prose
+  terms are ignored. Repetition counts are compared too, so moving a literal to another
+  line or dropping only its backticks is a mismatch. `foo()` and `foo` count as one;
+  a `++...++` wrapper is unwrapped; pure-punctuation spans and `NULL`/`true`/`false`
+  are ignored. Every finding carries clickable EN/RU `path:line` references. Beta:
+  intentional formatting differences can appear here, so treat the output as a review list.
   ```bash
   ./docs_tool.py check l10n --literals
   ./docs_tool.py check l10n --literals --page resource_groups.adoc
