@@ -1445,7 +1445,7 @@ def _cap_diff_lines(lines):
         f"open the two files to compare"]
 
 
-def _skeleton_diff_lines(en_skel, ru_skel, en_file, ru_file):
+def _skeleton_diff_lines(en_skel, ru_skel, en_file, ru_file, display_fn=None):
     """Like _unified_diff_lines, but diffs the skeleton *content* only
     (ignoring line numbers) so that lines shifting by a line or two --
     normal given EN/RU text length differences -- don't make every
@@ -1454,18 +1454,26 @@ def _skeleton_diff_lines(en_skel, ru_skel, en_file, ru_file):
     en_plain = [s for _, s in en_skel]
     ru_plain = [s for _, s in ru_skel]
     sm = difflib.SequenceMatcher(a=en_plain, b=ru_plain, autojunk=False)
+
+    def display(file, lineno, token):
+        return display_fn(file, lineno, token) if display_fn else token
+
     out = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
             continue
         for i in range(i1, i2):
-            out.append(f"    - {_format_location(en_file, en_skel[i][0])}: {en_skel[i][1]}")
+            lineno, token = en_skel[i]
+            out.append(f"    - {_format_location(en_file, lineno)}: "
+                       f"{display(en_file, lineno, token)}")
         for j in range(j1, j2):
-            out.append(f"    + {_format_location(ru_file, ru_skel[j][0])}: {ru_skel[j][1]}")
+            lineno, token = ru_skel[j]
+            out.append(f"    + {_format_location(ru_file, lineno)}: "
+                       f"{display(ru_file, lineno, token)}")
     return out
 
 
-def _compare_skeleton_pair(en_file: Path, ru_file: Path, skeleton_fn) -> bool:
+def _compare_skeleton_pair(en_file: Path, ru_file: Path, skeleton_fn, display_fn=None) -> bool:
     en_skel = skeleton_fn(en_file)
     ru_skel = skeleton_fn(ru_file)
     en_plain = [s for _, s in en_skel]
@@ -1474,7 +1482,7 @@ def _compare_skeleton_pair(en_file: Path, ru_file: Path, skeleton_fn) -> bool:
         return True
     print(_diff_pair_header(en_file, ru_file))
     print("\n".join(_cap_diff_lines(
-        _skeleton_diff_lines(en_skel, ru_skel, en_file, ru_file))))
+        _skeleton_diff_lines(en_skel, ru_skel, en_file, ru_file, display_fn))))
     print()
     return False
 
@@ -4139,7 +4147,36 @@ _STRUCT_CONTINUATION_RE = re.compile(r'^\+\s*$')
 # occur as literal text inside [source] blocks, which are consumed by the
 # in_code branch above before this runs.
 _STRUCT_LIST_MARKER_RE = re.compile(r'^(\*{1,5}|\.{1,5}|[0-9]+\.|-)\s+\S')
+# Description-list entries and their anchor IDs are structural. Keep code-like
+# terms verbatim, but normalize prose terms because their text is translated.
+_STRUCT_DESCRIPTION_LIST_RE = re.compile(
+    r'^(?:\[\[([^,\]\n]+)(?:,[^\]\n]*)?\]\])?(.+?)::(?:\s+.*)?$')
+_STRUCT_DESCRIPTION_LIST_CODE_RE = re.compile(
+    r'^[A-Za-z0-9_-]*[._/,=][A-Za-z0-9_.,/=-]*$')
 _STRUCT_SOURCE_ATTR_RE = re.compile(r'^\[source(,.*)?\]$')
+
+
+def _description_list_parts(line):
+    m = _STRUCT_DESCRIPTION_LIST_RE.match(line)
+    if not m:
+        return None
+    anchor, term = m.groups()
+    return anchor, term, bool(_STRUCT_DESCRIPTION_LIST_CODE_RE.match(term))
+
+
+def _structure_display_token(path: Path, lineno, token):
+    if not token.startswith("desc> ") or not token.endswith("<term>"):
+        return token
+    lines = _read_lines(path)
+    if lines is None or lineno > len(lines):
+        return token
+    parts = _description_list_parts(lines[lineno - 1])
+    if not parts:
+        return token
+    anchor, term, _ = parts
+    prefix = f"desc> [[{anchor}]] " if anchor else "desc> "
+    return prefix + term
+
 # Code comments are routinely translated inside otherwise-untranslated code
 # blocks (see e.g. the SQL comments in select_cte.adoc, table_distribution.adoc)
 # -- a whole-line comment is normalized to a placeholder (its presence as a
@@ -4196,6 +4233,14 @@ def _structure_skeleton(path: Path):
 
         if _STRUCT_CONTINUATION_RE.match(line):
             out.append((lineno, "+"))
+            source_pending = False
+            continue
+
+        parts = _description_list_parts(line)
+        if parts:
+            anchor, term, code_like = parts
+            prefix = f"desc> [[{anchor}]] " if anchor else "desc> "
+            out.append((lineno, prefix + (term if code_like else "<term>")))
             source_pending = False
             continue
 
@@ -4258,8 +4303,39 @@ def _structure_skeleton(path: Path):
     return out
 
 
+def _description_list_entries(path: Path):
+    lines = _read_lines(path)
+    if lines is None:
+        return []
+    entries = []
+    for lineno, line in enumerate(lines, 1):
+        parts = _description_list_parts(line)
+        if parts:
+            entries.append((lineno, *parts))
+    return entries
+
+
+def _report_description_list_term_advisories(en_file: Path, ru_file: Path):
+    """Review translated prose terms after the skeletons have matched, so each
+    zipped pair has the same structural position and anchor ID."""
+    rows = []
+    pairs = zip(_description_list_entries(en_file), _description_list_entries(ru_file))
+    for (en_lineno, _, en_term, en_code), (ru_lineno, _, ru_term, ru_code) in pairs:
+        if en_code or ru_code or en_term == ru_term:
+            continue
+        rows.append(f"    EN  {_format_location(en_file, en_lineno)}: {en_term}")
+        rows.append(f"    RU  {_format_location(ru_file, ru_lineno)}: {ru_term}")
+    if rows:
+        print(f"ADVISORY  {_format_path(ru_file)}  "
+              "(translated description-list terms; review recommended)")
+        print("\n".join(_cap_diff_lines(rows)))
+        print()
+
+
 def check_pages_structure_parity() -> bool:
-    """Port of check_pages_structure_parity.sh."""
+    """Compare EN/RU structural skeletons. Description-list anchor IDs and
+    code-like terms must match exactly. Prose terms may differ by language;
+    differing translations produce non-blocking advisories."""
     ok = True
     mismatch_count = 0
     for _, en_root, ru_root in module_roots():
@@ -4274,9 +4350,12 @@ def check_pages_structure_parity() -> bool:
                     ok = False
                     mismatch_count += 1
                     continue
-                if not _compare_skeleton_pair(en_file, ru_file, _structure_skeleton):
+                if not _compare_skeleton_pair(en_file, ru_file, _structure_skeleton,
+                                              _structure_display_token):
                     ok = False
                     mismatch_count += 1
+                else:
+                    _report_description_list_term_advisories(en_file, ru_file)
 
             for ru_file in _iter_files(ru_root / subdir, ".adoc"):
                 if not _page_allowed(ru_file):
@@ -4464,9 +4543,6 @@ def check_pages_link_parity() -> bool:
 # Inline monospace: the ``double`` form first so a `single` span inside it
 # isn't split out on its own.
 _MONO_SPAN_RE = re.compile(r'``(.+?)``|`([^`]+)`')
-_DESCRIPTION_LIST_LITERAL_RE = re.compile(
-    r'^(?:\[\[[^\]\n]+\]\])?'
-    r'([A-Za-z0-9_-]*[._/,=][A-Za-z0-9_.,/=-]*)::(?:\s|$)')
 # A balanced +...+ / ++...++ passthrough wrapper (`++<=++` -> <=). Anchored
 # and count-matched so a trailing operator like `C++` is left intact.
 _PASSTHROUGH_WRAP_RE = re.compile(r'^(\+{1,3})(.+?)\1$')
@@ -4491,14 +4567,10 @@ def _normalize_literal(tok):
 
 
 def _literal_parity_line_tokens(line):
-    """Normalized inline monospace spans and code-like description-list terms."""
-    candidates = [m.group(1) or m.group(2) for m in _MONO_SPAN_RE.finditer(line)]
-    term = _DESCRIPTION_LIST_LITERAL_RE.match(line)
-    if term:
-        candidates.append(term.group(1))
+    """Normalized inline monospace spans on one line, with parity exclusions."""
     toks = []
-    for candidate in candidates:
-        tok = _normalize_literal(candidate)
+    for m in _MONO_SPAN_RE.finditer(line):
+        tok = _normalize_literal(m.group(1) or m.group(2))
         if (not tok or len(tok) > 80 or tok in _LITERAL_PARITY_IGNORE
                 or not any(c.isalnum() for c in tok)):
             continue
@@ -4507,15 +4579,14 @@ def _literal_parity_line_tokens(line):
 
 
 def check_pages_literal_parity() -> bool:
-    """Compare normalized backticked-literal and code-like description-list-term
-    counts on corresponding EN/RU lines, so moving a literal or dropping only
-    its backticks is a mismatch. Normalize `foo()` to `foo`, unwrap passthroughs,
-    and ignore configured or punctuation-only spans. Comments and literal blocks
-    are skipped; --page is honored. A line-count mismatch skips the pair without
-    cascading findings."""
+    """Compare normalized backticked-literal counts on corresponding EN/RU
+    lines, so moving a literal or dropping only its backticks is a mismatch.
+    Normalize `foo()` to `foo`, unwrap passthroughs, and ignore configured or
+    punctuation-only spans. Comments and literal blocks are skipped; --page is
+    honored. A line-count mismatch skips the pair without cascading findings."""
     return _check_line_token_parity(
         _literal_parity_line_tokens, True,
-        "OK: en/ru pages carry the same literals on corresponding lines.",
+        "OK: en/ru pages carry the same back-ticked literals on corresponding lines.",
         "literal mismatches")
 
 
@@ -7790,7 +7861,7 @@ SUMMARIES = {
     "pages-line-parity":           "EN file and its RU counterpart have the same line count",
     "pages-structure-parity":      "EN and RU structural skeletons must match",
     "pages-link-parity":           "EN and RU must reference the same xref / image / URL targets",
-    "pages-literal-parity":        "EN and RU must carry the same literals",
+    "pages-literal-parity":        "EN and RU must carry the same back-ticked literals",
     "pages-translation":           "RU line still identical to EN, or carrying English stopwords",
     "examples-parity":             "EN and RU examples/ must match (byte / comment-stripped)",
     "nav-structure-parity":        "EN and RU nav.adoc structure must match",
@@ -7861,7 +7932,7 @@ RULE_FLAGS = {
     "pages-line-parity":           "EN/RU line counts differ",
     "pages-structure-parity":      "EN/RU skeletons differ",
     "pages-link-parity":           "EN/RU link targets differ",
-    "pages-literal-parity":        "EN/RU literals differ",
+    "pages-literal-parity":        "EN/RU back-ticked literals differ",
     "pages-translation":           "RU line still English",
     "examples-parity":             "EN/RU examples differ",
     "nav-structure-parity":        "EN/RU nav differs",

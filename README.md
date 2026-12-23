@@ -133,7 +133,7 @@ by kind:
 | `FILE` | header for the `path:line:col:` findings indented under it |
 | `BROKEN` | a reference that doesn't resolve, an external URL failure in `check links`, or an automatic xref label that its target cannot supply |
 | `ORPHANED` | a file nothing points at — no line, the whole file is the finding |
-| `ADVISORY` | a duplicate navigation target to review; repetition can be intentional |
+| `ADVISORY` | a non-blocking review item, such as a duplicate navigation target or a translated description-list term |
 | `MISSING` | an EN or RU counterpart that doesn't exist |
 | `INVALID` | a raster image whose dimensions cannot be read |
 | `DIFF` | an EN/RU pair that diverged — a one-line banner, then differing lines or other pair details |
@@ -742,12 +742,12 @@ avoid cascading mismatches. LN01/LN02/LN04/LN05/LN08 are unchanged.
 | ID | Command | Flags |
 |----|---------|-------|
 | `LN01` | `check l10n --lines` | EN/RU line counts differ |
-| `LN02` | `check l10n --structure` | EN/RU skeletons differ |
+| `LN02` | `check l10n --structure` | EN/RU skeletons or code-like description-list terms differ |
 | `LN03` | `check l10n --untranslated` | RU line still English |
 | `LN04` | `check l10n --examples` | EN/RU examples differ |
 | `LN05` | `check l10n --nav` | EN/RU nav differs |
 | `LN06` | `check l10n --links` | EN/RU reference different xref / image / URL targets |
-| `LN07` | `check l10n --literals` | EN/RU carry different inline literals or code-like description-list terms |
+| `LN07` | `check l10n --literals` | EN/RU carry different back-ticked literals |
 | `LN08` | `check l10n --image-dimensions` | EN/RU image dimensions differ |
 
 - **`LN01` · `check l10n --lines`** — every EN `.adoc` has a RU counterpart with
@@ -758,9 +758,15 @@ avoid cascading mismatches. LN01/LN02/LN04/LN05/LN08 are unchanged.
   ```
 
 - **`LN02` · `check l10n --structure`** · beta — EN/RU structural skeletons
-  (headings, blocks, `include::`) must match, catching drift when line counts don't.
-  Prints the diff, capped at 30 lines per file — past that it's not a line-by-line
-  fix job, open the two files and reconcile them.
+  (headings, lists, blocks, `include::`) must match, catching drift when line counts
+  don't. Description-list entries and anchor IDs such as `[[reference_cron_log_run]]`
+  are part of the skeleton and must match verbatim. Code-like terms such as
+  `cron.log_run::` must also match verbatim; terms must contain `.`, `_`, `/`, `,`, or
+  `=` to qualify. Prose terms normalize to a placeholder so their translations pass;
+  differing EN/RU prose prints a non-blocking `ADVISORY` for review. Structural diffs
+  show the original terms rather than normalization placeholders. Prints the diff,
+  capped at 30 lines per file — past that it's not a line-by-line fix job, open the two
+  files and reconcile them.
   ```bash
   ./docs_tool.py check l10n --structure
   ./docs_tool.py check l10n --structure --page resource_groups.adoc
@@ -809,15 +815,13 @@ avoid cascading mismatches. LN01/LN02/LN04/LN05/LN08 are unchanged.
   ```
 
 - **`LN07` · `check l10n --literals`** · beta — EN and RU must carry the same
-  normalized inline monospace spans (`` `...` ``) and bare code-like description-list
-  terms (`cron.log_run::`, optionally preceded by an anchor) on corresponding lines:
-  identifiers, SQL keywords, parameter and function names, verbatim error strings.
-  Description-list terms must contain `.`, `_`, `/`, `,`, or `=` so translated prose
-  terms are ignored. Repetition counts are compared too, so moving a literal to another
-  line or dropping only its backticks is a mismatch. `foo()` and `foo` count as one;
-  a `++...++` wrapper is unwrapped; pure-punctuation spans and `NULL`/`true`/`false`
-  are ignored. Every finding carries clickable EN/RU `path:line` references. Beta:
-  intentional formatting differences can appear here, so treat the output as a review list.
+  normalized inline monospace spans (`` `...` ``) on corresponding lines: identifiers,
+  SQL keywords, parameter and function names, verbatim error strings. Repetition counts
+  are compared too, so moving a literal to another line or dropping only its backticks
+  is a mismatch. `foo()` and `foo` count as one; a `++...++` wrapper is unwrapped;
+  pure-punctuation spans and `NULL`/`true`/`false` are ignored. Every finding carries
+  clickable EN/RU `path:line` references. Beta: intentional formatting differences can
+  appear here, so treat the output as a review list.
   ```bash
   ./docs_tool.py check l10n --literals
   ./docs_tool.py check l10n --literals --page resource_groups.adoc

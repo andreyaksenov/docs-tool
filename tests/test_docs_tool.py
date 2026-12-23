@@ -5682,6 +5682,73 @@ class PagesStructureParityTests(FixtureTestCase):
         ok, output = self.run_check(dt.check_pages_structure_parity)
         self.assertTrue(ok, output)
 
+    def test_code_like_description_list_term_mismatch_is_flagged(self):
+        self.write("en/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_log_run]]cron.log_run::\n")
+        self.write("ru/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_log_run]]cron,log_run::\n")
+
+        ok, out = self.run_check(dt.check_pages_structure_parity)
+
+        self.assertFalse(ok)
+        self.assertIn("desc> [[reference_cron_log_run]] cron.log_run", out)
+        self.assertIn("desc> [[reference_cron_log_run]] cron,log_run", out)
+
+    def test_translated_code_like_term_shows_actual_ru_value(self):
+        self.write("en/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_enable_superuser_jobs]]cron.enable_superuser_jobs::\n")
+        self.write("ru/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_enable_superuser_jobs]]крон.включить::\n")
+
+        ok, out = self.run_check(dt.check_pages_structure_parity)
+
+        self.assertFalse(ok)
+        self.assertIn("desc> [[reference_cron_enable_superuser_jobs]] cron.enable_superuser_jobs", out)
+        self.assertIn("desc> [[reference_cron_enable_superuser_jobs]] крон.включить", out)
+        self.assertNotIn("ADVISORY", out)
+
+    def test_description_list_anchor_mismatch_is_flagged(self):
+        self.write("en/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_log_run]]cron.log_run::\n")
+        self.write("ru/modules/ROOT/pages/page.adoc",
+                   "[[reference_cron_log_runs]]cron.log_run::\n")
+
+        ok, out = self.run_check(dt.check_pages_structure_parity)
+
+        self.assertFalse(ok)
+        self.assertIn("desc> [[reference_cron_log_run]] cron.log_run", out)
+        self.assertIn("desc> [[reference_cron_log_runs]] cron.log_run", out)
+
+    def test_translated_description_list_prose_passes(self):
+        self.write("en/modules/ROOT/pages/page.adoc", "[[usage]]Usage::\n")
+        self.write("ru/modules/ROOT/pages/page.adoc", "[[usage]]Использование::\n")
+
+        ok, out = self.run_check(dt.check_pages_structure_parity)
+
+        self.assertTrue(ok, out)
+        self.assertIn("ADVISORY", out)
+        self.assertIn("EN  ", out)
+        self.assertIn("Usage", out)
+        self.assertIn("Использование", out)
+
+    def test_identical_description_list_prose_has_no_advisory(self):
+        self.write("en/modules/ROOT/pages/page.adoc", "[[usage]]Usage::\n")
+        self.write("ru/modules/ROOT/pages/page.adoc", "[[usage]]Usage::\n")
+
+        ok, out = self.run_check(dt.check_pages_structure_parity)
+
+        self.assertTrue(ok, out)
+        self.assertNotIn("ADVISORY", out)
+
+    def test_missing_description_list_entry_is_flagged(self):
+        self.write("en/modules/ROOT/pages/page.adoc", "Usage::\nText.\n")
+        self.write("ru/modules/ROOT/pages/page.adoc", "Текст.\n")
+
+        ok, out = self.run_check(dt.check_pages_structure_parity)
+
+        self.assertFalse(ok)
+        self.assertIn("desc> Usage", out)
+
 
 class PagesLinkParityTests(FixtureTestCase):
     def test_matching_links_pass(self):
@@ -5787,21 +5854,11 @@ class PagesLiteralParityTests(FixtureTestCase):
         ok, out = self.run_check(dt.check_pages_literal_parity)
         self.assertTrue(ok, out)
 
-    def test_code_like_description_list_term_mismatch_is_flagged(self):
+    def test_bare_description_list_terms_are_not_literals(self):
         self.write("en/modules/ROOT/pages/page.adoc",
                    "[[reference_cron_log_run]]cron.log_run::\n")
         self.write("ru/modules/ROOT/pages/page.adoc",
                    "[[reference_cron_log_run]]cron,log_run::\n")
-
-        ok, out = self.run_check(dt.check_pages_literal_parity)
-
-        self.assertFalse(ok)
-        self.assertIn("EN 1 / RU 0   `cron.log_run`", out)
-        self.assertIn("EN 0 / RU 1   `cron,log_run`", out)
-
-    def test_translated_description_list_prose_is_ignored(self):
-        self.write("en/modules/ROOT/pages/page.adoc", "[[usage]]Usage::\n")
-        self.write("ru/modules/ROOT/pages/page.adoc", "[[usage]]Использование::\n")
 
         ok, out = self.run_check(dt.check_pages_literal_parity)
 
